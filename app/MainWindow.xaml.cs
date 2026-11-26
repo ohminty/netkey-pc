@@ -21,10 +21,11 @@ namespace NetKey;
 ///   NoService · Idle → Waiting (join request sent) → Connecting (approved, no answer from the host yet)
 ///   → Connected ⇄ Reconnecting (no answer for a few seconds; amber) → Lost (no answer for 30 s; red, with the reason)
 ///   and back to Idle with a note when the party ends (left, kicked, closed, refused).
+/// Hosting is its own view: the invite code, join requests and the players, with the same emulators and chat.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
-    private enum View { NoService, Idle, Waiting, Connecting, Connected, Reconnecting, Lost }
+    private enum View { NoService, Idle, Waiting, Connecting, Connected, Reconnecting, Lost, Hosting }
 
     private static readonly Regex NickRe = new("^[A-Za-z0-9_-]{3,16}$");
     private const int CodeLength = 32;   // after "KEY": 8 for the party, 24 for the host key's fingerprint
@@ -43,6 +44,10 @@ public sealed partial class MainWindow : Window
     private readonly TrayIcon _tray;
     private readonly AppPrefs _prefs = AppPrefs.Load();
     private bool _quitting, _closeDialogOpen, _trayHinted;
+    private bool _isHost, _hostStarting, _settingAuto;
+    private string _role = "", _requestsKey = "", _hostName = "", _inviteCode = "";
+    private readonly HashSet<string> _seenRequests = new();
+    private string _updateUrl = "", _updateDismissed = "", _updateNotified = "";
 
     public MainWindow()
     {
@@ -60,8 +65,6 @@ public sealed partial class MainWindow : Window
 
         // the chat card lives in one of two spots: a column on the right (wide) or under the party (narrow)
         PagesGrid.Children.Remove(ChatCard);
-        TeaserIcon.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(
-            new Uri(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "NetKey-256.png")));
         if (Content is FrameworkElement root)
         {
             root.ActualThemeChanged += (_, _) => SetHero();
@@ -88,7 +91,7 @@ public sealed partial class MainWindow : Window
         var start = i >= 0 && i + 1 < args.Length && args[i + 1] is "party" or "find" or "emulators" or "settings" ? args[i + 1] : "party";
         Nav.Loaded += (_, _) => Go(start);
         AboutText.Text = $"NetKey for Windows {typeof(App).Assembly.GetName().Version?.ToString(3)}. " +
-                         "Joins LAN parties hosted on a NetKey box, for your emulators and virtual machines.";
+                         "Hosts and joins LAN parties for your emulators and virtual machines, with NetKey boxes and other PCs.";
         CheckNpcap();
         _timer.Tick += async (_, _) => await Poll();
         _timer.Start();
@@ -195,6 +198,13 @@ public sealed partial class MainWindow : Window
 
     private void Layout(double width)
     {
+        // the two choices sit side by side, or stacked when the window is narrow
+        var narrowChoices = width < 820;
+        Grid.SetColumn(HostCard, narrowChoices ? 0 : 1);
+        Grid.SetRow(HostCard, narrowChoices ? 1 : 0);
+        ChoiceGrid.ColumnDefinitions[1].Width = new GridLength(narrowChoices ? 0 : 1, GridUnitType.Star);
+        ChoiceGrid.ColumnSpacing = narrowChoices ? 0 : 16;
+
         var wide = width >= 900;
         if (_chatPlaced && wide == _wide) return;
         _chatPlaced = true;
@@ -234,6 +244,7 @@ public sealed partial class MainWindow : Window
     private void GoFind_Click(object sender, RoutedEventArgs e) => Go("find");
     private void GoEmulators_Click(object sender, RoutedEventArgs e) => Go("emulators");
     private void GoSettings_Click(object sender, RoutedEventArgs e) => Go("settings");
+    private void GoSettingsLink_Click(Microsoft.UI.Xaml.Documents.Hyperlink sender, Microsoft.UI.Xaml.Documents.HyperlinkClickEventArgs args) => Go("settings");
 
     private static void Bar(InfoBar bar, bool open)
     {
@@ -271,6 +282,7 @@ public sealed partial class MainWindow : Window
             _view = View.NoService;
             Bar(ServiceBar, true);
             JoinButton.IsEnabled = false;
+            HostButton.IsEnabled = false;
             ServiceText.Text = "Not running. Start “NetKey” in Windows Services, or reinstall NetKey.";
             return;
         }
@@ -280,15 +292,28 @@ public sealed partial class MainWindow : Window
         _savedName = s.Str("name");
         if (!_nameLoaded) { NameBox.Text = _savedName; _nameLoaded = true; }
         JoinAsName.Text = _savedName;
+        HostNameBox.PlaceholderText = $"Party name, e.g. {_savedName}'s party";
         _secret = s.Str("secret");
         SecretText.Text = _secret;
         NetCfg.Text = "Link Driver NE2000\n    PORT 300\n    IRQ 10\n    FRAME Ethernet_802.2";
         DosboxConf.Text = "[ne2000]\nne2000=true\nnicbase=300\nnicirq=10\nmacaddr=" + s.Str("dosbox_mac") +
                           "\nbackend=pcap\n\n[ethernet, pcap]\nrealnic=NetKey";
 
+        ShowUpdate(s["update"]);
         var party = s["party"];
+        var host = s["host"];
         var prev = _status;
+        var prevRole = _role;
         _status = party.Str("status");
+        _role = s.Str("role");
+        _isHost = _role == "host";
+        if (prevRole == "host" && !_isHost)
+        {
+            NoteBar.Title = "Your party is closed";
+            NoteBar.Message = "Everyone was told, and your emulators are off the party's network.";
+            NoteBar.Severity = InfoBarSeverity.Informational;
+            Bar(NoteBar, true);
+        }
         _lastOk = ParseTime(party.Str("last_ok"));
 
         // notes from the service say why a party ended (left, kicked, closed, refused): show the newest once
@@ -307,7 +332,7 @@ public sealed partial class MainWindow : Window
             _lastNote = note;
         }
 
-        _view = _status switch
+        _view = _isHost ? View.Hosting : _status switch
         {
             "" => View.Idle,
             "joining" => View.Waiting,
@@ -318,13 +343,27 @@ public sealed partial class MainWindow : Window
         };
         IdleView.Visibility = _view == View.Idle ? Visibility.Visible : Visibility.Collapsed;
         WaitView.Visibility = _view == View.Waiting ? Visibility.Visible : Visibility.Collapsed;
-        var inParty = _view is View.Connecting or View.Connected or View.Reconnecting or View.Lost;
+        var inParty = _view is View.Connecting or View.Connected or View.Reconnecting or View.Lost or View.Hosting;
         PartyView.Visibility = inParty ? Visibility.Visible : Visibility.Collapsed;
         ChatCard.Visibility = inParty ? Visibility.Visible : Visibility.Collapsed;
         var col = inParty && _wide ? 360 : 0;
         if (ChatColumn.Width.Value != col) ChatColumn.Width = new GridLength(col);
         if (_view == View.Idle) Bar(WarnBar, false);
         JoinButton.IsEnabled = !_joining && CodeComplete(CodeBox.Text);
+        HostButton.IsEnabled = !_hostStarting;
+
+        if (_isHost)
+        {
+            ShowHost(s, host);
+            return;
+        }
+        InviteCard.Visibility = RequestsCard.Visibility = Visibility.Collapsed;
+        LeaveLabel.Text = "Leave";
+        Tile1Label.Text = "Ping to host";
+        _requestsKey = "";
+        var warning = party.Str("warning");
+        MemberWarning.Text = warning;
+        MemberWarning.Visibility = warning != "" ? Visibility.Visible : Visibility.Collapsed;
 
         var partyName = party.Str("party_name");
         _tray.Tooltip = _view switch
@@ -381,6 +420,208 @@ public sealed partial class MainWindow : Window
             StopChat();
             if (room != "") StartChat();
         }
+    }
+
+    /// <summary>The party this PC hosts.</summary>
+    private void ShowHost(JsonObject s, JsonNode? h)
+    {
+        _hostName = h.Str("name");
+        var closing = h.Bool("closing");
+        PartyTitle.Text = _hostName;
+        LeaveLabel.Text = "Close party";
+        var members = h?["members"] as JsonArray ?? new JsonArray();
+        var pending = h?["pending"] as JsonArray ?? new JsonArray();
+        var online = members.Count(m => m.Bool("online"));
+        ChipText.Text = closing ? "Closing" : "Hosting";
+        Chip.Background = Res(closing ? "SubtleFillColorSecondaryBrush" : "SystemFillColorSuccessBackgroundBrush");
+        ChipDot.Fill = Res(closing ? "ControlStrongFillColorDisabledBrush" : "SystemFillColorSuccessBrush");
+        PartyLine.Text = closing ? "Telling everyone the party is over…"
+            : h.Str("error") is { Length: > 0 } err ? "Can't start the party's network: " + err
+            : members.Count == 0 ? "Your party is open. Send the invite code below to your friends."
+            : $"{online} of {members.Count} {(members.Count == 1 ? "player is" : "players are")} connected. Start a game and choose network play.";
+
+        Tile1Label.Text = "Asking to join";
+        StatPing.Text = pending.Count.ToString();
+        StatPlayers.Text = $"{1 + members.Count}";
+        var relay = h.Str("relay");
+        StatRelay.Text = relay != "" ? relay : "hub";
+
+        InviteCard.Visibility = closing ? Visibility.Collapsed : Visibility.Visible;
+        if (_inviteCode != h.Str("code"))
+        {
+            _inviteCode = h.Str("code");
+            InviteCode.Text = _inviteCode;
+        }
+        _settingAuto = true;
+        AutoSwitch.IsOn = h.Bool("auto");
+        _settingAuto = false;
+
+        // join requests: rebuilt when the list changes; a new one is announced once
+        var rkey = string.Join(",", pending.Select(p => p.Str("pub")));
+        if (rkey != _requestsKey)
+        {
+            _requestsKey = rkey;
+            Requests.Children.Clear();
+            foreach (var p in pending)
+            {
+                Requests.Children.Add(RequestRow(p!));
+                if (_seenRequests.Add(p.Str("pub")))
+                {
+                    if (WindowHidden) _tray.Notify($"{p.Str("name")} wants to join", "Open NetKey to let them in.");
+                    if (PartyPage.Visibility != Visibility.Visible) { NavBadge.Value = pending.Count; NavBadge.Visibility = Visibility.Visible; }
+                }
+            }
+        }
+        RequestsCard.Visibility = pending.Count > 0 && !closing ? Visibility.Visible : Visibility.Collapsed;
+        RequestsTitle.Text = pending.Count == 1 ? "1 player is asking to join" : $"{pending.Count} players are asking to join";
+
+        var mkey = string.Join("\n", members.Select(m => $"{m.Num("id")}|{m.Str("name")}|{m.Bool("online")}|{Math.Round(m.Num("rtt_ms") / 5)}|{m.Str("warning")}"));
+        if (mkey != _membersKey)
+        {
+            _membersKey = mkey;
+            Members.Children.Clear();
+            Members.Children.Add(MemberRow(new MemberItem { Name = _savedName, Tag = "You · host" }));
+            foreach (var m in members) Members.Children.Add(HostMemberRow(m!));
+        }
+        MemberWarning.Visibility = Visibility.Collapsed;
+        FilesText.Visibility = Visibility.Collapsed;
+
+        _tray.Tooltip = closing ? "NetKey · closing your party"
+            : $"NetKey · hosting {_hostName} · {members.Count} {(members.Count == 1 ? "player" : "players")}" +
+              (pending.Count > 0 ? $" · {pending.Count} waiting" : "");
+
+        ShowActivity(s);
+        ShowTest(s);
+        if (s["warnings"] is JsonArray warnings && warnings.Count > 0)
+        {
+            WarnBar.Message = warnings[^1]?.GetValue<string>() ?? "";
+            Bar(WarnBar, true);
+        }
+        var room = "h:" + h.Num("created");
+        if (room != _room)
+        {
+            _room = room;
+            StopChat();
+            StartChat();
+        }
+    }
+
+    private async Task HostAction(string op, JsonObject? args = null)
+    {
+        Bar(ErrorBar, false);
+        var r = await ServiceClient.HostAsync(op, args);
+        if (!r.Bool("ok")) ShowError(ErrorBar, r.Str("error"));
+        _requestsKey = _membersKey = "";
+        await Poll();
+    }
+
+    private async void Host_Click(object sender, RoutedEventArgs e)
+    {
+        Bar(ErrorBar, false);
+        Bar(NoteBar, false);
+        _hostStarting = true;
+        HostButton.IsEnabled = false;
+        HostRing.IsActive = true;
+        HostRing.Visibility = Visibility.Visible;
+        HostLabel.Text = "Starting…";
+        var r = await ServiceClient.HostCreateAsync(HostNameBox.Text.Trim());
+        _hostStarting = false;
+        HostRing.IsActive = false;
+        HostRing.Visibility = Visibility.Collapsed;
+        HostLabel.Text = "Start party";
+        HostButton.IsEnabled = true;
+        if (!r.Bool("ok")) ShowError(ErrorBar, r.Str("error"));
+        else HostNameBox.Text = "";
+        _seenRequests.Clear();
+        _membersKey = "";
+        await Poll();
+    }
+
+    private void HostNameBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter && HostButton.IsEnabled) Host_Click(sender, e);
+    }
+
+    private async void CopyInvite_Click(object sender, RoutedEventArgs e)
+    {
+        Copy(_inviteCode);
+        CopyInviteLabel.Text = "Copied";
+        await Task.Delay(1500);
+        CopyInviteLabel.Text = "Copy";
+    }
+
+    private async void NewCode_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = "Make a new invite code?",
+            Content = "The old code stops working, so nobody else can ask to join with it. Players already in the party stay in.",
+            PrimaryButtonText = "Make a new code",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary) await HostAction("host_regenerate");
+    }
+
+    private async void AutoSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_settingAuto) return;
+        await HostAction("host_settings", new JsonObject { ["auto"] = AutoSwitch.IsOn });
+    }
+
+    /// <summary>The service checks the hub for a newer NetKey for Windows; the user downloads and installs it.</summary>
+    private void ShowUpdate(JsonNode? u)
+    {
+        var latest = u.Str("latest");
+        var available = u.Bool("available");
+        var url = u.Str("url");
+        _updateUrl = url.StartsWith("https://github.com/ohminty/netkey-pc/") ? url : "https://github.com/ohminty/netkey-pc/releases";
+        var current = u.Str("current");
+        UpdateLink.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+        UpdateLink.Content = $"Download NetKey {latest}";
+        UpdateText.Text = available
+            ? $"NetKey {latest} is available{(u.Bool("prerelease") ? " (a test version, because this PC is a pilot)" : "")}. You have {current}. Download it and run the installer: your settings and parties are kept."
+            : u.Str("checked") == "" ? $"You have NetKey {current}. NetKey checks for a new version a few times a day."
+            : u.Str("error") is { Length: > 0 } err ? $"You have NetKey {current}. The last check didn't work: {err}"
+            : $"You have the newest NetKey ({current}). Checked {ParseTime(u.Str("checked")).ToLocalTime():HH:mm}.";
+        var show = available && _updateDismissed != latest;
+        if (show)
+        {
+            UpdateBar.Severity = u.Bool("required") ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+            UpdateBar.Title = u.Bool("required") ? $"Please update to NetKey {latest}" : $"NetKey {latest} is available";
+            UpdateBar.Message = u.Bool("required")
+                ? $"You have {current}, which no longer works with every party. Download the new version and run its installer."
+                : $"You have {current}. Download it and run the installer; your settings and parties are kept.";
+        }
+        Bar(UpdateBar, show);
+        if (available && _updateNotified != latest)
+        {
+            _updateNotified = latest;
+            if (WindowHidden) _tray.Notify($"NetKey {latest} is available", "Open NetKey to download it.");
+        }
+    }
+
+    private void UpdateBar_Closed(InfoBar sender, InfoBarClosedEventArgs args)
+    {
+        _updateDismissed = UpdateLink.Content is string c ? c.Replace("Download NetKey ", "") : "";
+        sender.Visibility = Visibility.Collapsed;
+    }
+
+    private void UpdateDownload_Click(object sender, RoutedEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(_updateUrl) { UseShellExecute = true }); }
+        catch (Exception ex) { App.Log("open release page: " + ex.Message); }
+    }
+
+    private async void UpdateCheck_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateCheck.IsEnabled = false;
+        UpdateText.Text = "Checking…";
+        var r = await ServiceClient.CallAsync(new JsonObject { ["op"] = "update_check" }, 40);
+        UpdateCheck.IsEnabled = true;
+        if (r.Bool("ok")) ShowUpdate(r["update"]);
+        else UpdateText.Text = "Couldn't check: " + r.Str("error");
     }
 
     private void ShowChip(JsonNode? party)
@@ -448,12 +689,12 @@ public sealed partial class MainWindow : Window
 
     private void ShowTest(JsonObject s)
     {
-        TestButton.IsEnabled = _view == View.Connected && !_testing && !s.Bool("testing");
+        TestButton.IsEnabled = (_view is View.Connected or View.Hosting) && !_testing && !s.Bool("testing");
         if (_testing) return;
         if (s["test"] is JsonObject t)
-            TestText.Text = t.Bool("ok")
-                ? $"Passed. A test PC got {t.Str("address")} and the host answered in {t.Num("ping_ms"):0} ms, full-size packets too."
-                : "Failed: " + t.Str("error");
+            TestText.Text = !t.Bool("ok") ? "Failed: " + t.Str("error")
+                : _isHost ? $"Passed. A test PC got {t.Str("address")} from your party's network and its gateway answered, full-size packets too."
+                : $"Passed. A test PC got {t.Str("address")} and the host answered in {t.Num("ping_ms"):0} ms, full-size packets too.";
     }
 
     // ---------------------------------------------------------------- joining with a code
@@ -481,7 +722,7 @@ public sealed partial class MainWindow : Window
             _formatting = false;
         }
         var n = body.Length;
-        CodeHint.Text = n == 0 ? "The host finds it on their Parties page. It starts with KEY-."
+        CodeHint.Text = n == 0 ? "It starts with KEY-."
             : n < CodeLength ? $"{CodeLength - n} more characters"
             : "Looks complete.";
         CodeHint.Foreground = Res(n == CodeLength ? "SystemFillColorSuccessBrush" : "TextFillColorSecondaryBrush");
@@ -529,6 +770,21 @@ public sealed partial class MainWindow : Window
     private async void Leave_Click(object sender, RoutedEventArgs e)
     {
         Bar(ErrorBar, false);
+        if (_isHost)
+        {
+            var close = new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot,
+                Title = $"Close {_hostName}?",
+                Content = "Everyone in the party is disconnected, and the invite code stops working.",
+                PrimaryButtonText = "Close party",
+                CloseButtonText = "Keep it open",
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (await close.ShowAsync() != ContentDialogResult.Primary) return;
+            await HostAction("host_close");
+            return;
+        }
         if (_status == "approved")
         {
             var dlg = new ContentDialog

@@ -213,6 +213,11 @@ type Event struct {
 	HostPub   string `json:"host_pub"`
 	PartyName string `json:"party_name"`
 	Reason    string `json:"reason"`
+	// for a host: join_request (box, name, pub, pre_approved), left and relay_moved (box)
+	Box         string `json:"box"`
+	Name        string `json:"name"`
+	Pub         string `json:"pub"`
+	PreApproved bool   `json:"pre_approved"`
 }
 
 // Events waits up to 25 s for events after seq.

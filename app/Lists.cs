@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json.Nodes;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -67,6 +68,19 @@ public sealed partial class MainWindow
         var copy = new MenuFlyoutItem { Text = "Copy text", Icon = new FontIcon { Glyph = "" } };
         copy.Click += (_, _) => Copy(c.Text);
         menu.Items.Add(copy);
+        if (_isHost && !c.IsMe)
+        {
+            var del = new MenuFlyoutItem { Text = "Delete message", Icon = new FontIcon { Glyph = "\uE74D" } };
+            del.Click += async (_, _) => await HostAction("chat_delete", new() { ["id"] = c.Id });
+            menu.Items.Add(del);
+            var mute = new MenuFlyoutItem { Text = c.Muted ? "Unmute sender" : "Mute sender in this chat", Icon = new FontIcon { Glyph = "\uE74F" } };
+            mute.Click += async (_, _) =>
+            {
+                await HostAction("chat_mute", new() { ["id"] = c.Id, ["on"] = !c.Muted });
+                c.Muted = !c.Muted;
+            };
+            menu.Items.Add(mute);
+        }
         if (!c.IsMe)
         {
             var report = new MenuFlyoutItem { Text = "Report message…", Icon = new FontIcon { Glyph = "" } };
@@ -75,6 +89,87 @@ public sealed partial class MainWindow
         }
         row.ContextFlyout = menu;
         return row;
+    }
+
+    /// <summary>A player in the party this PC hosts: online dot, ping, and Remove.</summary>
+    private UIElement HostMemberRow(JsonNode m)
+    {
+        var g = new Grid { ColumnSpacing = 12, Padding = new Thickness(0, 6, 0, 6) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var name = m.Str("name");
+        g.Children.Add(new PersonPicture { DisplayName = name, Width = 32, Height = 32 });
+        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        info.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis });
+        if (m.Str("warning") is { Length: > 0 } w) info.Children.Add(Caption(w, "SystemFillColorCautionBrush"));
+        Grid.SetColumn(info, 1);
+        g.Children.Add(info);
+        var online = m.Bool("online");
+        var state = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        state.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse
+        {
+            Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center,
+            Fill = Res(online ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush"),
+        });
+        var rtt = m.Num("rtt_ms");
+        state.Children.Add(new TextBlock
+        {
+            Text = online ? (rtt > 0 ? $"{rtt:0} ms" : "Online") : "Connecting…",
+            Foreground = Res("TextFillColorSecondaryBrush"),
+        });
+        Grid.SetColumn(state, 2);
+        g.Children.Add(state);
+        var remove = new Button { Content = "Remove", VerticalAlignment = VerticalAlignment.Center };
+        var id = (int)m.Num("id");
+        remove.Click += async (_, _) =>
+        {
+            var dlg = new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot,
+                Title = $"Remove {name}?",
+                Content = "They're disconnected from the party and can't join it again. (A new party with a new code lets them back in.)",
+                PrimaryButtonText = "Remove",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (await dlg.ShowAsync() == ContentDialogResult.Primary)
+                await HostAction("host_kick", new() { ["id"] = id });
+        };
+        Grid.SetColumn(remove, 3);
+        g.Children.Add(remove);
+        return g;
+    }
+
+    /// <summary>A join request: name, key check, Let in / Turn down.</summary>
+    private UIElement RequestRow(JsonNode p)
+    {
+        var g = new Grid { ColumnSpacing = 12, Padding = new Thickness(0, 8, 0, 8) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var name = p.Str("name");
+        g.Children.Add(new PersonPicture { DisplayName = name, Width = 36, Height = 36 });
+        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2 };
+        info.Children.Add(new TextBlock { Text = name, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        var check = new TextBlock { Foreground = Res("TextFillColorSecondaryBrush") };
+        check.Inlines.Add(new Run { Text = "Key check " });
+        check.Inlines.Add(new Run { Text = p.Str("key_check"), FontFamily = new FontFamily("Cascadia Mono, Consolas") });
+        info.Children.Add(check);
+        Grid.SetColumn(info, 1);
+        g.Children.Add(info);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        var pub = p.Str("pub");
+        var yes = new Button { Content = "Let in", Style = (Style)Application.Current.Resources["AccentButtonStyle"], MinWidth = 90 };
+        var no = new Button { Content = "Turn down" };
+        yes.Click += async (_, _) => { yes.IsEnabled = no.IsEnabled = false; await HostAction("host_approve", new() { ["pub"] = pub }); };
+        no.Click += async (_, _) => { yes.IsEnabled = no.IsEnabled = false; await HostAction("host_reject", new() { ["pub"] = pub }); };
+        buttons.Children.Add(yes);
+        buttons.Children.Add(no);
+        Grid.SetColumn(buttons, 2);
+        g.Children.Add(buttons);
+        return g;
     }
 
     private UIElement ListingCard(ListingItem l)

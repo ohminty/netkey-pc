@@ -23,6 +23,7 @@ public sealed class ChatItem
     public string Time { get; set; } = "";
     public bool IsHost { get; set; }
     public bool IsMe { get; set; }
+    public bool Muted { get; set; } // only the host learns this
     public string Badge => IsMe ? "You" : IsHost ? "Host" : "";
     public Visibility BadgeVisibility => Badge == "" ? Visibility.Collapsed : Visibility.Visible;
     public Visibility ReportVisibility => IsMe ? Visibility.Collapsed : Visibility.Visible;
@@ -34,6 +35,7 @@ public sealed class ChatItem
         Text = n.Str("text"),
         IsHost = n.Bool("host"),
         IsMe = n.Bool("me"),
+        Muted = n.Bool("muted"),
         Time = DateTimeOffset.FromUnixTimeMilliseconds((long)(n.Num("at") * 1000)).ToLocalTime().ToString("HH:mm"),
     };
 }

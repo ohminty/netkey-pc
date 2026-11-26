@@ -67,6 +67,7 @@ type Status struct {
 	Handshake time.Time
 	LastOK    time.Time // last answered hello (zero: none yet in this run)
 	Notes     []string
+	Warning   string // from the host: e.g. another machine in the party uses the same MAC
 }
 
 // Member runs one membership.
@@ -90,6 +91,7 @@ type Member struct {
 	lastOK    time.Time
 	notes     []string
 	resolved  string
+	warning   string
 }
 
 // New loads the saved state (if any).
@@ -131,12 +133,23 @@ func CleanName(s string) string {
 	return b.String()
 }
 
+// CleanText keeps printable characters, at most n.
+func CleanText(s string, n int) string {
+	var b strings.Builder
+	for _, r := range s {
+		if unicode.IsPrint(r) && b.Len() < n {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // Status returns a snapshot.
 func (m *Member) Status() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := Status{State: m.st, Online: m.online, RTTms: m.rtt, Error: m.err, View: m.view, HubOnline: m.hubOnline,
-		HubError: m.hubErr, LastOK: m.lastOK, Notes: append([]string(nil), m.notes...)}
+		HubError: m.hubErr, LastOK: m.lastOK, Notes: append([]string(nil), m.notes...), Warning: m.warning}
 	s.Priv = ""
 	if m.tun != nil {
 		s.Handshake = m.tun.LastHandshake()
@@ -291,7 +304,7 @@ func (m *Member) drop(msg string) {
 		m.port = nil
 	}
 	m.st = State{HubSeq: m.st.HubSeq} // the event sequence carries over to the next party, like the box's
-	m.online, m.view, m.err, m.rtt, m.lastOK = false, nil, "", 0, time.Time{}
+	m.online, m.view, m.err, m.rtt, m.lastOK, m.warning = false, nil, "", 0, time.Time{}, ""
 	m.save()
 	m.note("%s", msg)
 }
@@ -391,6 +404,8 @@ func (m *Member) hello(ctx context.Context, tun *tunnel.Tunnel, st State) {
 	m.online, m.err, m.rtt, m.lastOK = true, "", ms, time.Now()
 	switch reply["status"] {
 	case "ok":
+		w, _ := reply["warning"].(string)
+		m.warning = CleanText(w, 300)
 		if v, ok := reply["party"].(map[string]any); ok {
 			m.view = v
 			if n, ok := v["name"].(string); ok && CleanName(n) != "" && CleanName(n) != m.st.PartyName {

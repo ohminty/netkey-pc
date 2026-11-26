@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"netkey.no/pc/internal/host"
 	"netkey.no/pc/internal/hub"
 	"netkey.no/pc/internal/ipx"
 	"netkey.no/pc/internal/lswitch"
@@ -38,6 +39,8 @@ type Settings struct {
 	Secret string `json:"secret"` // 86Box Local Switch shared secret
 	// DOSBoxMAC is a MAC for DOSBox-X's macaddr setting, unique to this PC (every DOSBox-X defaults to the same one).
 	DOSBoxMAC string `json:"dosbox_mac"`
+	// TestMAC is the connection test PC's MAC, fixed per install: the party's DHCP gives it the same address each run.
+	TestMAC string `json:"test_mac"`
 }
 
 // Daemon is the running service.
@@ -47,6 +50,7 @@ type Daemon struct {
 	hub  *hub.Client
 	sw   *sw.Switch
 	m    *member.Member
+	h    *host.Host // the party this PC hosts (if any)
 
 	mu       sync.Mutex
 	set      Settings
@@ -59,6 +63,8 @@ type Daemon struct {
 	warnings []string
 	testing  bool
 	lastTest map[string]any
+	awake    bool
+	update   UpdateInfo
 }
 
 // New loads state from dir (created if missing).
@@ -84,6 +90,12 @@ func New(dir string, logf func(string, ...any)) (*Daemon, error) {
 		rand.Read(b)
 		d.set.DOSBoxMAC = fmt.Sprintf("AC:DE:48:%02X:%02X:%02X", b[0], b[1], b[2]) // DOSBox-X's private OUI
 	}
+	if d.set.TestMAC == "" {
+		b := make([]byte, 3)
+		rand.Read(b)
+		// locally administered, "NT": apart from the DOSBox IPX nodes (02:4E:4B) and the party gateway
+		d.set.TestMAC = fmt.Sprintf("02:4E:54:%02X:%02X:%02X", b[0], b[1], b[2])
+	}
 	d.saveSettings()
 	identity := loadIdentity(dir, machineID(), logf)
 	h, err := hub.New(hub.DefaultURL, hub.DefaultFingerprint, d.set.Name, identity, filepath.Join(dir, "hub.json"))
@@ -92,6 +104,11 @@ func New(dir string, logf func(string, ...any)) (*Daemon, error) {
 	}
 	d.hub = h
 	d.sw = sw.New()
+	d.sw.OnConflict = func(mac [6]byte, owner, from string) {
+		d.h.Conflict(mac, owner, from)
+		logf("refused %02X:%02X:%02X:%02X:%02X:%02X from %s: %s already uses it", mac[0], mac[1], mac[2], mac[3],
+			mac[4], mac[5], from, owner)
+	}
 	d.sw.OnMove = func(mac [6]byte, from, to string) {
 		w := fmt.Sprintf("Two machines use the MAC address %02X:%02X:%02X:%02X:%02X:%02X (seen on %s and %s). "+
 			"Give each its own: DOSBox-X's default is AC:DE:48:88:99:AA (macaddr in dosbox-x.conf).",
@@ -105,6 +122,7 @@ func New(dir string, logf func(string, ...any)) (*Daemon, error) {
 		d.mu.Unlock()
 	}
 	d.m = member.New(h, d.sw, filepath.Join(dir, "party.json"), logf)
+	d.h = host.New(h, d.sw, filepath.Join(dir, "host.json"), logf)
 	return d, nil
 }
 
@@ -160,14 +178,17 @@ func loadOrMake(path string, mk func() string) string {
 func (d *Daemon) Run(ctx context.Context, l net.Listener) {
 	d.openIPX()
 	go d.m.Run(ctx)
+	go d.h.Run(ctx)
 	go d.serve(ctx, l)
 	go d.probeRelays(ctx)
+	go d.updateLoop(ctx)
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {
 		d.ports()
 		select {
 		case <-ctx.Done():
+			keepAwake(false)
 			d.closePorts()
 			if d.ipx != nil {
 				d.sw.Remove(d.ipx)
@@ -220,12 +241,20 @@ func (d *Daemon) probeRelays(ctx context.Context) {
 	}
 }
 
-// ports opens the NetKey adapter and the Local Switch while in a party (approved), and closes them otherwise, so
-// emulators see "cable unplugged" outside a party.
+// ports opens the NetKey adapter and the Local Switch while in a party (approved, or hosting), and closes them
+// otherwise, so emulators see "cable unplugged" outside a party. While hosting, the PC is kept from idle sleep.
 func (d *Daemon) ports() {
-	in := d.m.Status().State.Status == "approved"
+	hosting := d.h.Active()
+	in := hosting || d.m.Status().State.Status == "approved"
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if hosting != d.awake {
+		d.awake = hosting
+		keepAwake(hosting)
+		if hosting {
+			d.logf("hosting: keeping this PC from going to sleep while idle")
+		}
+	}
 	if !in {
 		d.closePortsLocked()
 		return
@@ -349,6 +378,9 @@ func (d *Daemon) Handle(ctx context.Context, req map[string]any) map[string]any 
 		name = d.set.Name
 		d.warnings = nil
 		d.mu.Unlock()
+		if d.h.Active() {
+			return fail(fmt.Errorf("you are hosting a party; close it before joining another"))
+		}
 		jctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		msg, err := d.m.Join(jctx, strings.TrimSpace(str(req, "code")), name)
@@ -377,11 +409,16 @@ func (d *Daemon) Handle(ctx context.Context, req map[string]any) map[string]any 
 		return map[string]any{"ok": true}
 	case "test":
 		return d.test(ctx)
+	case "update_check":
+		return map[string]any{"ok": true, "update": d.checkUpdate(ctx)}
 	case "join_listing":
 		d.mu.Lock()
 		name := d.set.Name
 		d.warnings = nil
 		d.mu.Unlock()
+		if d.h.Active() {
+			return fail(fmt.Errorf("you are hosting a party; close it before joining another"))
+		}
 		jctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		msg, err := d.m.JoinListing(jctx, str(req, "listing"), name)
@@ -394,8 +431,69 @@ func (d *Daemon) Handle(ctx context.Context, req map[string]any) map[string]any 
 	case "nick_check", "set_nick":
 		path := map[string]string{"nick_check": "/v1/nick/check", "set_nick": "/v1/nick"}[str(req, "op")]
 		return d.hubPost(ctx, path, map[string]any{"nick": strings.TrimSpace(str(req, "nick"))})
+	case "host_create":
+		if d.m.Status().State.Status != "" {
+			return fail(fmt.Errorf("leave the party you are in before hosting one"))
+		}
+		d.mu.Lock()
+		d.warnings = nil
+		d.mu.Unlock()
+		name := member.CleanName(str(req, "name"))
+		if name == "" {
+			d.mu.Lock()
+			name = d.set.Name + "'s party"
+			d.mu.Unlock()
+		}
+		hctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		msg, err := d.h.Create(hctx, name)
+		if err != nil {
+			return fail(err)
+		}
+		if auto, ok := req["auto"].(bool); ok {
+			d.h.SetAuto(auto)
+		}
+		return map[string]any{"ok": true, "message": msg}
+	case "host_approve", "host_reject", "host_kick", "host_regenerate", "host_close":
+		hctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		var msg string
+		var err error
+		switch str(req, "op") {
+		case "host_approve":
+			msg, err = d.h.Approve(hctx, str(req, "pub"))
+		case "host_reject":
+			msg, err = d.h.Reject(hctx, str(req, "pub"))
+		case "host_kick":
+			id, _ := req["id"].(float64)
+			msg, err = d.h.Kick(hctx, int(id))
+		case "host_regenerate":
+			msg, err = d.h.Regenerate(hctx)
+		case "host_close":
+			msg, err = d.h.Close(hctx)
+		}
+		if err != nil {
+			return fail(err)
+		}
+		return map[string]any{"ok": true, "message": msg}
+	case "host_settings":
+		if auto, ok := req["auto"].(bool); ok {
+			d.h.SetAuto(auto)
+		}
+		return map[string]any{"ok": true}
+	case "chat_delete", "chat_mute":
+		room := d.h.Room()
+		if room == "" {
+			return fail(fmt.Errorf("only the party's host can do that"))
+		}
+		id, _ := req["id"].(float64)
+		body := map[string]any{"room": room, "id": int64(id)}
+		if on, ok := req["on"].(bool); ok {
+			body["on"] = on
+		}
+		return d.hubPost(ctx, "/v1/"+strings.Replace(str(req, "op"), "_", "/", 1), body)
 	case "chat":
-		room := d.m.Status().State.Room()
+		room := d.room()
 		if room == "" {
 			return fail(fmt.Errorf("not in a party"))
 		}
@@ -407,17 +505,25 @@ func (d *Daemon) Handle(ctx context.Context, req map[string]any) map[string]any 
 		r["room"] = room
 		return r
 	case "chat_send":
-		room := d.m.Status().State.Room()
+		room := d.room()
 		if room == "" {
 			return fail(fmt.Errorf("not in a party"))
 		}
 		return d.hubPost(ctx, "/v1/chat", map[string]any{"room": room, "text": str(req, "text")})
 	case "report":
-		room := d.m.Status().State.Room()
+		room := d.room()
 		id, _ := req["id"].(float64)
 		return d.hubPost(ctx, "/v1/report", map[string]any{"room": room, "id": int64(id), "text": str(req, "text")})
 	}
 	return fail(fmt.Errorf("unknown request"))
+}
+
+// room is the chat room of the party this PC is in or hosts.
+func (d *Daemon) room() string {
+	if r := d.h.Room(); r != "" {
+		return r
+	}
+	return d.m.Status().State.Room()
 }
 
 // hubGet and hubPost pass a request through to the hub (as this PC) and add "ok".
@@ -441,6 +547,14 @@ func (d *Daemon) hubPost(ctx context.Context, path string, body any) map[string]
 
 func (d *Daemon) status() map[string]any {
 	st := d.m.Status()
+	hs2 := d.h.Status()
+	role := ""
+	switch {
+	case hs2.Active:
+		role = "host"
+	case st.State.Status != "":
+		role = "member"
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	members := []map[string]any{}
@@ -466,8 +580,10 @@ func (d *Daemon) status() map[string]any {
 			"status": st.State.Status, "party_name": st.PartyName, "member_id": st.ID, "online": st.Online,
 			"rtt_ms": st.RTTms, "error": st.Error, "relay": st.RelayName, "members": members, "files": files,
 			"joined_at": st.JoinedAt, "handshake": hs, "key_check": hub.VerifyWords(st.Pub),
-			"public": st.Public, "listing": st.Listing, "last_ok": lastOK(st),
+			"public": st.Public, "listing": st.Listing, "last_ok": lastOK(st), "warning": st.Warning,
 		},
+		"host":       hs2,
+		"role":       role,
 		"dosbox_mac": d.set.DOSBoxMAC,
 		"hub":        map[string]any{"online": st.HubOnline, "error": st.HubError},
 		"adapter":    map[string]any{"connected": d.tap != nil, "error": d.tapErr, "name": tap.AdapterName},
@@ -475,6 +591,7 @@ func (d *Daemon) status() map[string]any {
 		"ipx":        d.ipxStatus(),
 		"notes":      st.Notes,
 		"warnings":   append([]string(nil), d.warnings...),
+		"update":     d.update,
 		"frames":     d.sw.Stats(),
 		"test":       d.lastTest,
 		"testing":    d.testing,
@@ -497,7 +614,7 @@ func lastOK(st member.Status) string {
 
 // test runs the connection test: a virtual PC asks the party for an address and pings the gateway.
 func (d *Daemon) test(ctx context.Context) map[string]any {
-	if !d.m.Status().Online {
+	if !d.m.Status().Online && !d.h.Active() {
 		return map[string]any{"ok": false, "error": "not connected to a party"}
 	}
 	d.mu.Lock()
@@ -508,6 +625,9 @@ func (d *Daemon) test(ctx context.Context) map[string]any {
 	d.testing = true
 	d.mu.Unlock()
 	p := probe.New()
+	if mac, err := net.ParseMAC(d.set.TestMAC); err == nil && len(mac) == 6 {
+		p = probe.NewWithMAC([6]byte(mac))
+	}
 	p.Out = func(f []byte) { d.sw.Input(p, f) }
 	d.sw.Add(p)
 	tctx, cancel := context.WithTimeout(ctx, 40*time.Second)

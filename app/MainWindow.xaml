@@ -44,161 +44,198 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition x:Name="ChatColumn" Width="0" />
                     </Grid.ColumnDefinitions>
-                    <ScrollViewer x:Name="PartyScroll" Padding="32,20,24,32">
-                        <StackPanel x:Name="PartyColumn" Spacing="16" MaxWidth="820" HorizontalAlignment="Center">
+                    <ScrollViewer x:Name="PartyScroll" Padding="32,24,24,32">
+                        <StackPanel x:Name="PartyColumn" Spacing="{StaticResource SpaceL}" MaxWidth="880" HorizontalAlignment="Center">
                             <InfoBar x:Name="ServiceBar" Visibility="Collapsed" Severity="Error" IsClosable="False"
                                      Title="The NetKey service isn't running"
                                      Message="Start “NetKey” in Windows Services, or reinstall NetKey." />
+                            <InfoBar x:Name="UpdateBar" Visibility="Collapsed" Closed="UpdateBar_Closed">
+                                <InfoBar.ActionButton>
+                                    <Button Content="Download" Click="UpdateDownload_Click" />
+                                </InfoBar.ActionButton>
+                            </InfoBar>
                             <InfoBar x:Name="NoteBar" Visibility="Collapsed" Closed="Bar_Closed" />
                             <InfoBar x:Name="ErrorBar" Visibility="Collapsed" Severity="Error" Closed="Bar_Closed" Title="That didn't work" />
                             <InfoBar x:Name="WarnBar" Visibility="Collapsed" Severity="Warning" Closed="Bar_Closed"
                                      Title="Two machines share a MAC address" />
 
-                            <!-- idle -->
-                            <StackPanel x:Name="IdleView" Spacing="20">
-                                <StackPanel Spacing="6">
-                                    <TextBlock Text="Join a LAN party" Style="{StaticResource TitleTextBlockStyle}" />
-                                    <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               Text="Your emulators and virtual machines join the party's network, as if you plugged into the host's switch." />
+                            <!-- idle: two equal choices, then setup and help -->
+                            <StackPanel x:Name="IdleView" Spacing="{StaticResource SpaceXl}">
+                                <StackPanel Spacing="{StaticResource SpaceXs}">
+                                    <TextBlock Text="Play LAN games with friends, over the internet" Style="{StaticResource PageTitle}" />
+                                    <TextBlock Style="{StaticResource PageIntro}"
+                                               Text="Join a friend's party with their invite code, or host one on this PC. Your emulators and virtual machines go on the party's network." />
                                 </StackPanel>
-                                <Border Style="{StaticResource Card}" Padding="24">
-                                    <StackPanel Spacing="16">
-                                        <StackPanel Spacing="8">
-                                            <TextBlock Text="Got an invite code?" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                            <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBox x:Name="CodeBox" FontFamily="Cascadia Mono, Consolas" FontSize="16"
-                                                         PlaceholderText="KEY-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
-                                                         TextChanged="CodeBox_TextChanged" KeyDown="CodeBox_KeyDown" IsSpellCheckEnabled="False" />
-                                                <Button Grid.Column="1" Click="Paste_Click" ToolTipService.ToolTip="Paste from the clipboard">
-                                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                                        <FontIcon Glyph="&#xE77F;" FontSize="14" />
-                                                        <TextBlock Text="Paste" />
-                                                    </StackPanel>
-                                                </Button>
-                                            </Grid>
-                                            <TextBlock x:Name="CodeHint" Style="{StaticResource CaptionTextBlockStyle}"
-                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                       Text="The host finds it on their Parties page. It starts with KEY-." />
-                                        </StackPanel>
-                                        <Grid>
-                                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                                <FontIcon Glyph="&#xE77B;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                <TextBlock VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
-                                                    <Run Text="Joining as" />
-                                                    <Run x:Name="JoinAsName" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                                                </TextBlock>
-                                                <HyperlinkButton Content="Change" Padding="4,0" Click="GoSettings_Click" />
-                                            </StackPanel>
-                                            <Button x:Name="JoinButton" HorizontalAlignment="Right" MinWidth="140" IsEnabled="False"
-                                                    Style="{StaticResource AccentButtonStyle}" Click="Join_Click">
-                                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                                    <ProgressRing x:Name="JoinRing" IsActive="False" Width="14" Height="14" Visibility="Collapsed" />
-                                                    <TextBlock x:Name="JoinLabel" Text="Join party" />
-                                                </StackPanel>
-                                            </Button>
-                                        </Grid>
-                                    </StackPanel>
-                                </Border>
-                                <StackPanel Spacing="10">
-                                    <TextBlock Text="How it works" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                <Border CornerRadius="8" Background="{ThemeResource HeroBackgroundBrush}" BorderThickness="1"
-                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
-                                    <Image x:Name="HeroImage" Stretch="Uniform" MaxHeight="230" Margin="12,8"
-                                           AutomationProperties.Name="Your PC, the host and the other players joined into one LAN through a relay" />
-                                </Border>
-                                    <Grid ColumnSpacing="12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Border Style="{StaticResource Tile}" Padding="16,14">
-                                            <StackPanel Spacing="6">
-                                                <local:Step Number="1" Text="Get an invite code" />
-                                                <TextBlock TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                           Text="From a friend who hosts on a NetKey box, or pick a public party." Margin="36,0,0,0" />
-                                            </StackPanel>
-                                        </Border>
-                                        <Border Grid.Column="1" Style="{StaticResource Tile}" Padding="16,14">
-                                            <StackPanel Spacing="6">
-                                                <local:Step Number="2" Text="The host lets you in" />
-                                                <TextBlock TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                           Text="They see your name and a key check, then approve you." Margin="36,0,0,0" />
-                                            </StackPanel>
-                                        </Border>
-                                        <Border Grid.Column="2" Style="{StaticResource Tile}" Padding="16,14">
-                                            <StackPanel Spacing="6">
-                                                <local:Step Number="3" Text="Play" />
-                                                <TextBlock TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                           Text="Start your game in the emulator and choose network play: IPX, NetBEUI, TCP/IP." Margin="36,0,0,0" />
-                                            </StackPanel>
-                                        </Border>
-                                    </Grid>
-                                </StackPanel>
-                                <Grid ColumnSpacing="12">
+
+                                <Grid x:Name="ChoiceGrid" ColumnSpacing="{StaticResource SpaceL}" RowSpacing="{StaticResource SpaceL}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <Button Style="{StaticResource DefaultButtonStyle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                            Padding="18,16" Click="GoFind_Click">
-                                        <Grid ColumnSpacing="14">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <FontIcon Glyph="&#xE721;" FontSize="22" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                            <StackPanel Grid.Column="1" Spacing="2">
-                                                <TextBlock Text="Find a public party" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                                <TextBlock Text="Open parties anyone can ask to join" TextWrapping="Wrap"
-                                                           Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+
+                                    <!-- join -->
+                                    <Border x:Name="JoinCard" Style="{StaticResource Card}">
+                                        <Grid RowSpacing="{StaticResource SpaceM}">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="*" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceM}">
+                                                <FontIcon Glyph="&#xE8FA;" FontSize="20" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                                <TextBlock Text="Join a party" Style="{StaticResource SectionTitle}" FontSize="16" VerticalAlignment="Center" />
                                             </StackPanel>
-                                        </Grid>
-                                    </Button>
-                                    <Button Grid.Column="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="18,16" Click="GoEmulators_Click">
-                                        <Grid ColumnSpacing="14">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <FontIcon Glyph="&#xE7FC;" FontSize="22" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                            <StackPanel Grid.Column="1" Spacing="2">
-                                                <TextBlock Text="Connect an emulator" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                                <TextBlock Text="One-time setup for VMware, DOSBox-X, 86Box…" TextWrapping="Wrap"
-                                                           Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Grid.Row="1" Style="{StaticResource Hint}" FontSize="14"
+                                                       Text="Paste the invite code your host sent you." />
+                                            <StackPanel Grid.Row="2" Spacing="{StaticResource SpaceXs}">
+                                                <Grid ColumnSpacing="{StaticResource SpaceS}">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBox x:Name="CodeBox" FontFamily="Cascadia Mono, Consolas" TextWrapping="Wrap"
+                                                             PlaceholderText="KEY-XXXX-XXXX-…" AutomationProperties.Name="Invite code"
+                                                             TextChanged="CodeBox_TextChanged" KeyDown="CodeBox_KeyDown" IsSpellCheckEnabled="False" />
+                                                    <Button Grid.Column="1" Click="Paste_Click" VerticalAlignment="Top"
+                                                            ToolTipService.ToolTip="Paste from the clipboard" AutomationProperties.Name="Paste">
+                                                        <FontIcon Glyph="&#xE77F;" FontSize="16" />
+                                                    </Button>
+                                                </Grid>
+                                                <TextBlock x:Name="CodeHint" Style="{StaticResource Hint}" Text=" " />
                                             </StackPanel>
+                                            <Grid Grid.Row="4">
+                                                <TextBlock VerticalAlignment="Center" Style="{StaticResource Hint}">
+                                                    <Run Text="Joining as" />
+                                                    <Run x:Name="JoinAsName" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                    <Hyperlink Click="GoSettingsLink_Click" UnderlineStyle="None">Change</Hyperlink>
+                                                </TextBlock>
+                                                <Button x:Name="JoinButton" HorizontalAlignment="Right" MinWidth="120" IsEnabled="False"
+                                                        Style="{StaticResource AccentButtonStyle}" Click="Join_Click">
+                                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceS}">
+                                                        <ProgressRing x:Name="JoinRing" IsActive="False" Width="14" Height="14" Visibility="Collapsed" />
+                                                        <TextBlock x:Name="JoinLabel" Text="Join party" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </Grid>
                                         </Grid>
-                                    </Button>
+                                    </Border>
+
+                                    <!-- host -->
+                                    <Border x:Name="HostCard" Grid.Column="1" Style="{StaticResource Card}">
+                                        <Grid RowSpacing="{StaticResource SpaceM}">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="*" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceM}">
+                                                <FontIcon Glyph="&#xE7EE;" FontSize="20" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                                <TextBlock Text="Host a party" Style="{StaticResource SectionTitle}" FontSize="16" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Row="1" Style="{StaticResource Hint}" FontSize="14"
+                                                       Text="Start a party on this PC. You choose who gets in." />
+                                            <StackPanel Grid.Row="2" Spacing="{StaticResource SpaceXs}">
+                                                <TextBox x:Name="HostNameBox" MaxLength="32" PlaceholderText="Party name (optional)"
+                                                         AutomationProperties.Name="Party name" KeyDown="HostNameBox_KeyDown" />
+                                                <TextBlock x:Name="HostHint" Style="{StaticResource Hint}" Text="Friends join with NetKey for Windows or a NetKey box." />
+                                            </StackPanel>
+                                            <Grid Grid.Row="4">
+                                                <Button x:Name="HostButton" HorizontalAlignment="Right" MinWidth="120" Click="Host_Click">
+                                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource SpaceS}">
+                                                        <ProgressRing x:Name="HostRing" IsActive="False" Width="14" Height="14" Visibility="Collapsed" />
+                                                        <TextBlock x:Name="HostLabel" Text="Start party" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </Grid>
+                                        </Grid>
+                                    </Border>
                                 </Grid>
-                                <Border Style="{StaticResource Card}" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
-                                    <Grid ColumnSpacing="16">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <Image x:Name="TeaserIcon" Width="40" Height="40" VerticalAlignment="Top" />
-                                        <StackPanel Grid.Column="1" Spacing="4">
-                                            <TextBlock Text="Want to host your own LAN party?" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                            <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                       Text="Hosting runs on a NetKey box: a Raspberry Pi with NetKey. Plug in your real retro PCs, send friends a code, and approve them as they arrive. Free." />
+
+                                <!-- quieter: public parties and setup -->
+                                <StackPanel Spacing="{StaticResource SpaceS}">
+                                    <TextBlock Text="Get ready" Style="{StaticResource SectionTitle}" />
+                                    <Border Style="{StaticResource Card}" Padding="0">
+                                        <StackPanel>
+                                            <Grid Padding="20,14" ColumnSpacing="{StaticResource SpaceL}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <FontIcon Glyph="&#xE7FC;" FontSize="18" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                    <TextBlock Text="Set up your emulators" />
+                                                    <TextBlock Style="{StaticResource Hint}" Text="Once per emulator: DOSBox needs one line in its config; VMware, VirtualBox and 86Box take a minute." />
+                                                </StackPanel>
+                                                <Button Grid.Column="2" Content="Set up" MinWidth="96" VerticalAlignment="Center" Click="GoEmulators_Click" />
+                                            </Grid>
+                                            <Border Height="1" Background="{ThemeResource CardStrokeColorDefaultBrush}" />
+                                            <Grid Padding="20,14" ColumnSpacing="{StaticResource SpaceL}">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <FontIcon Glyph="&#xE721;" FontSize="18" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                    <TextBlock Text="No invite code?" />
+                                                    <TextBlock Style="{StaticResource Hint}" Text="Public parties anyone can ask to join." />
+                                                </StackPanel>
+                                                <Button Grid.Column="2" Content="Find a party" MinWidth="96" VerticalAlignment="Center" Click="GoFind_Click" />
+                                            </Grid>
                                         </StackPanel>
-                                        <HyperlinkButton Grid.Column="2" VerticalAlignment="Center" NavigateUri="https://netkey.no">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <TextBlock Text="Get NetKey for Pi" />
-                                                <FontIcon Glyph="&#xE8A7;" FontSize="12" />
+                                    </Border>
+                                </StackPanel>
+
+                                <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="How NetKey works">
+                                    <StackPanel Spacing="{StaticResource SpaceL}">
+                                        <Border CornerRadius="{StaticResource RadiusInner}" Background="{ThemeResource HeroBackgroundBrush}">
+                                            <Image x:Name="HeroImage" Stretch="Uniform" MaxHeight="200" Margin="12,8"
+                                                   AutomationProperties.Name="Your PC, the host and the other players joined into one LAN through a relay" />
+                                        </Border>
+                                        <Grid ColumnSpacing="{StaticResource SpaceL}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Spacing="{StaticResource SpaceS}">
+                                                <local:Step Number="1" Text="Someone hosts" />
+                                                <TextBlock Style="{StaticResource Hint}" Margin="36,0,0,0"
+                                                           Text="On a PC with NetKey, or on a NetKey box. They send an invite code." />
                                             </StackPanel>
-                                        </HyperlinkButton>
-                                    </Grid>
-                                </Border>
+                                            <StackPanel Grid.Column="1" Spacing="{StaticResource SpaceS}">
+                                                <local:Step Number="2" Text="Friends ask to join" />
+                                                <TextBlock Style="{StaticResource Hint}" Margin="36,0,0,0"
+                                                           Text="The host sees each name and key check, and lets them in." />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2" Spacing="{StaticResource SpaceS}">
+                                                <local:Step Number="3" Text="Everyone plays" />
+                                                <TextBlock Style="{StaticResource Hint}" Margin="36,0,0,0"
+                                                           Text="Emulators and VMs are on one network. Pick IPX or network play in the game." />
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock Style="{StaticResource Hint}"
+                                                   Text="Everything is encrypted and goes through a NetKey relay, so nobody opens ports on their router." />
+                                    </StackPanel>
+                                </Expander>
+
+                                <TextBlock Style="{StaticResource Hint}" HorizontalAlignment="Center" TextAlignment="Center">
+                                    <Run Text="Got real retro PCs? Plug them into a NetKey box, a Raspberry Pi with NetKey." />
+                                    <Hyperlink NavigateUri="https://netkey.no">NetKey for Pi</Hyperlink>
+                                </TextBlock>
                             </StackPanel>
 
                             <!-- waiting for the host -->
-                            <Border x:Name="WaitView" Style="{StaticResource Card}" Padding="28" Visibility="Collapsed">
+                            <Border x:Name="WaitView" Style="{StaticResource Card}" Visibility="Collapsed">
                                 <StackPanel Spacing="18">
                                     <StackPanel Orientation="Horizontal" Spacing="16">
                                         <ProgressRing IsActive="True" Width="28" Height="28" />
@@ -208,7 +245,7 @@
                                                        Text="Your request is with the host. This page moves on by itself as soon as they let you in." />
                                         </StackPanel>
                                     </StackPanel>
-                                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="8" Padding="18,14">
+                                    <Border Style="{StaticResource Well}">
                                         <StackPanel Spacing="6">
                                             <TextBlock Text="KEY CHECK" Style="{StaticResource CaptionTextBlockStyle}"
                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" CharacterSpacing="80" />
@@ -224,7 +261,7 @@
 
                             <!-- in the party -->
                             <StackPanel x:Name="PartyView" Spacing="16" Visibility="Collapsed">
-                                <Border Style="{StaticResource Card}" Padding="24">
+                                <Border Style="{StaticResource Card}">
                                     <StackPanel Spacing="18">
                                         <Grid ColumnSpacing="12">
                                             <Grid.ColumnDefinitions>
@@ -232,19 +269,19 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Spacing="8">
-                                                <Border x:Name="Chip" CornerRadius="12" Padding="10,3" HorizontalAlignment="Left">
+                                                <Border x:Name="Chip" Style="{StaticResource Chip}">
                                                     <StackPanel Orientation="Horizontal" Spacing="7">
                                                         <Ellipse x:Name="ChipDot" Width="8" Height="8" VerticalAlignment="Center" />
                                                         <TextBlock x:Name="ChipText" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold" />
                                                     </StackPanel>
                                                 </Border>
-                                                <TextBlock x:Name="PartyTitle" Style="{StaticResource TitleLargeTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock x:Name="PartyTitle" Style="{StaticResource Display}" />
                                                 <TextBlock x:Name="PartyLine" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                             </StackPanel>
                                             <Button Grid.Column="1" VerticalAlignment="Top" Click="Leave_Click">
                                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                                     <FontIcon Glyph="&#xE89B;" FontSize="14" />
-                                                    <TextBlock Text="Leave" />
+                                                    <TextBlock x:Name="LeaveLabel" Text="Leave" />
                                                 </StackPanel>
                                             </Button>
                                         </Grid>
@@ -256,7 +293,7 @@
                                             </Grid.ColumnDefinitions>
                                             <Border Style="{StaticResource Tile}">
                                                 <StackPanel Spacing="2">
-                                                    <TextBlock Text="Ping to host" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                    <TextBlock x:Name="Tile1Label" Text="Ping to host" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                                     <TextBlock x:Name="StatPing" Style="{StaticResource SubtitleTextBlockStyle}" />
                                                 </StackPanel>
                                             </Border>
@@ -273,6 +310,45 @@
                                                 </StackPanel>
                                             </Border>
                                         </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border x:Name="RequestsCard" Style="{StaticResource Card}" Visibility="Collapsed"
+                                        BorderBrush="{ThemeResource AccentFillColorDefaultBrush}" BorderThickness="2">
+                                    <StackPanel Spacing="8">
+                                        <TextBlock x:Name="RequestsTitle" Text="Asking to join" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                        <TextBlock TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   Text="Not sure who it is? Ask them to read out the key check NetKey shows them. It must match the one here." />
+                                        <StackPanel x:Name="Requests" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border x:Name="InviteCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                                    <StackPanel Spacing="12">
+                                        <Grid>
+                                            <TextBlock Text="Invite code" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                            <HyperlinkButton Content="Make a new code" HorizontalAlignment="Right" Padding="4,0" Click="NewCode_Click"
+                                                             ToolTipService.ToolTip="The old code stops working. Players already in stay in." />
+                                        </Grid>
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Style="{StaticResource Well}">
+                                                <TextBlock x:Name="InviteCode" Style="{StaticResource Mono}" FontSize="17" TextWrapping="Wrap" />
+                                            </Border>
+                                            <Button Grid.Column="1" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" Click="CopyInvite_Click">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <FontIcon Glyph="&#xE8C8;" FontSize="14" />
+                                                    <TextBlock x:Name="CopyInviteLabel" Text="Copy" />
+                                                </StackPanel>
+                                            </Button>
+                                        </Grid>
+                                        <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   Text="Send it to your friends. They paste it into NetKey for Windows or a NetKey box and ask to join; you decide who gets in." />
+                                        <ToggleSwitch x:Name="AutoSwitch" Header="Let everyone with the code in without asking" Toggled="AutoSwitch_Toggled"
+                                                      OffContent="Off: you approve each player" OnContent="On: players join right away" />
                                     </StackPanel>
                                 </Border>
 
@@ -327,6 +403,8 @@
                                 <Border Style="{StaticResource Card}">
                                     <StackPanel Spacing="6">
                                         <TextBlock Text="Players" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                        <TextBlock x:Name="MemberWarning" Visibility="Collapsed" TextWrapping="Wrap"
+                                                   Foreground="{ThemeResource SystemFillColorCautionBrush}" />
                                         <StackPanel x:Name="Members" />
                                         <TextBlock x:Name="FilesText" TextWrapping="Wrap" Visibility="Collapsed" IsTextSelectionEnabled="True"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,6,0,0" />
@@ -357,7 +435,7 @@
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
-                    <Border x:Name="WideChatHost" Grid.Column="1" Padding="0,20,24,24" />
+                    <Border x:Name="WideChatHost" Grid.Column="1" Padding="0,24,24,24" />
                 </Grid>
 
                 <!-- chat card (moved between the narrow and wide spots in code) -->
@@ -404,11 +482,11 @@
                 </Border>
 
                 <!-- ================= FIND A PARTY ================= -->
-                <ScrollViewer x:Name="FindPage" Padding="32,20,32,32" Visibility="Collapsed">
-                    <StackPanel x:Name="FindColumn" Spacing="16" MaxWidth="900" HorizontalAlignment="Center">
+                <ScrollViewer x:Name="FindPage" Padding="{StaticResource PagePadding}" Visibility="Collapsed">
+                    <StackPanel x:Name="FindColumn" Spacing="{StaticResource SpaceL}" MaxWidth="880" HorizontalAlignment="Center">
                         <Grid>
                             <StackPanel Spacing="4">
-                                <TextBlock Text="Find a party" Style="{StaticResource TitleTextBlockStyle}" />
+                                <TextBlock Text="Find a party" Style="{StaticResource PageTitle}" />
                                 <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
                                            Text="Public parties anyone with NetKey can ask to join. The nearest ones come first." />
                             </StackPanel>
@@ -424,7 +502,7 @@
                         <InfoBar x:Name="FindError" Visibility="Collapsed" Severity="Error" Closed="Bar_Closed" />
 
                         <!-- nickname gate -->
-                        <Border x:Name="NickGate" Style="{StaticResource Card}" Padding="24" Visibility="Collapsed">
+                        <Border x:Name="NickGate" Style="{StaticResource Card}" Visibility="Collapsed">
                             <StackPanel Spacing="12">
                                 <StackPanel Orientation="Horizontal" Spacing="12">
                                     <FontIcon Glyph="&#xE77B;" FontSize="22" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
@@ -463,9 +541,9 @@
                 </ScrollViewer>
 
                 <!-- ================= EMULATORS ================= -->
-                <ScrollViewer x:Name="EmuPage" Padding="32,20,32,32" Visibility="Collapsed">
-                    <StackPanel x:Name="EmuColumn" Spacing="12" MaxWidth="820" HorizontalAlignment="Center">
-                        <TextBlock Text="Emulators" Style="{StaticResource TitleTextBlockStyle}" />
+                <ScrollViewer x:Name="EmuPage" Padding="{StaticResource PagePadding}" Visibility="Collapsed">
+                    <StackPanel x:Name="EmuColumn" Spacing="{StaticResource SpaceM}" MaxWidth="880" HorizontalAlignment="Center">
+                        <TextBlock Text="Emulators" Style="{StaticResource PageTitle}" />
                         <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Margin="0,0,0,8"
                                    Text="Set this up once per emulator. Whenever you're in a party NetKey connects it; outside a party it looks like an unplugged cable." />
 
@@ -492,7 +570,7 @@
                                            Text="Most DOS network games use IPX: Doom, Duke Nukem 3D, Warcraft II, Command &amp; Conquer, Descent, Rise of the Triad… DOSBox can carry IPX to NetKey by itself, so you need no extra drivers in DOS." />
                                 <local:Step Number="1" Text="Open your DOSBox config file (dosbox-x.conf, dosbox.conf or dosbox-staging.conf), find the [ipx] section and change ipx = false to ipx = true. Then restart DOSBox: it reads the config when it starts." />
                                 <Grid>
-                                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="14,12">
+                                    <Border Style="{StaticResource Well}">
                                         <TextBlock x:Name="IpxConf" Style="{StaticResource Mono}" Text="[ipx]&#10;ipx=true" />
                                     </Border>
                                     <Button HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" Click="CopyIpxConf_Click" ToolTipService.ToolTip="Copy">
@@ -501,7 +579,7 @@
                                 </Grid>
                                 <local:Step Number="2" Text="In DOSBox, connect to NetKey (it's on this PC). DOSBox answers that it's connected:" />
                                 <Grid>
-                                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="14,12">
+                                    <Border Style="{StaticResource Well}">
                                         <TextBlock x:Name="IpxCmd" Style="{StaticResource Mono}" Text="IPXNET CONNECT 127.0.0.1" />
                                     </Border>
                                     <Button HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8" Click="CopyIpxCmd_Click" ToolTipService.ToolTip="Copy">
@@ -536,7 +614,7 @@
                                 <InfoBar x:Name="NpcapBar" IsClosable="False" Visibility="Collapsed" />
                                 <local:Step Number="1" Text="Add this to your dosbox-x.conf. The MAC address is made for this PC: every DOSBox-X ships with the same one, and two of them in a party can't see each other." />
                                 <Grid>
-                                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="14,12">
+                                    <Border Style="{StaticResource Well}">
                                         <TextBlock x:Name="DosboxConf" Style="{StaticResource Mono}" />
                                     </Border>
                                     <Button HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" Click="CopyDosbox_Click" ToolTipService.ToolTip="Copy">
@@ -545,7 +623,7 @@
                                 </Grid>
 <local:Step Number="2" Text="For IPX games (Doom, Duke Nukem 3D, Warcraft II, Command &amp; Conquer…), DOS needs Novell's IPX drivers: LSL.COM, NE2000.COM (Novell's ODI driver) and IPXODI.COM, from the NetWare DOS Client. The DOSBox-X networking guide shows where to get them. Put this NET.CFG next to LSL.COM:" />
                                 <Grid>
-                                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="14,12">
+                                    <Border Style="{StaticResource Well}">
                                         <TextBlock x:Name="NetCfg" Style="{StaticResource Mono}" />
                                     </Border>
                                     <Button HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" Click="CopyNetCfg_Click" ToolTipService.ToolTip="Copy">
@@ -553,7 +631,7 @@
                                     </Button>
                                 </Grid>
                                 <local:Step Number="3" Text="Load them in this order, then start the game and choose an IPX network game:" />
-                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="14,12">
+                                <Border Style="{StaticResource Well}">
                                     <TextBlock Style="{StaticResource Mono}" Text="LSL&#10;NE2000&#10;IPXODI" />
                                 </Border>
                                 <TextBlock TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -623,7 +701,7 @@
                                 <local:Step Number="1" Text="Settings → Network → Mode: Local Switch." />
                                 <local:Step Number="2" Text="Shared secret: paste this. It keeps your switch apart from other 86Box users on your home network." />
                                 <Grid>
-                                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="14,12">
+                                    <Border Style="{StaticResource Well}">
                                         <TextBlock x:Name="SecretText" Style="{StaticResource Mono}" />
                                     </Border>
                                     <Button HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8" Click="CopySecret_Click" ToolTipService.ToolTip="Copy">
@@ -636,9 +714,9 @@
                 </ScrollViewer>
 
                 <!-- ================= SETTINGS ================= -->
-                <ScrollViewer x:Name="SettingsPage" Padding="32,20,32,32" Visibility="Collapsed">
-                    <StackPanel x:Name="SettingsColumn" Spacing="8" MaxWidth="820" HorizontalAlignment="Center">
-                        <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" Margin="0,0,0,12" />
+                <ScrollViewer x:Name="SettingsPage" Padding="{StaticResource PagePadding}" Visibility="Collapsed">
+                    <StackPanel x:Name="SettingsColumn" Spacing="{StaticResource SpaceM}" MaxWidth="880" HorizontalAlignment="Center">
+                        <TextBlock Text="Settings" Style="{StaticResource PageTitle}" Margin="0,0,0,12" />
 
                         <Border Style="{StaticResource Card}">
                             <StackPanel Spacing="10">
@@ -682,6 +760,21 @@
                                 <TextBlock TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                            Text="Your party keeps running either way: the NetKey service works in the background. The notification area icon brings the window back and tells you about new chat messages." />
                             </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="Updates" Style="{StaticResource SectionTitle}" />
+                                    <TextBlock x:Name="UpdateText" Style="{StaticResource PageIntro}" Text="NetKey checks for a new version a few times a day." />
+                                    <HyperlinkButton x:Name="UpdateLink" Content="Download the new version" Padding="0,4" Visibility="Collapsed" Click="UpdateDownload_Click" />
+                                </StackPanel>
+                                <Button x:Name="UpdateCheck" Grid.Column="1" Content="Check now" VerticalAlignment="Center" Click="UpdateCheck_Click" />
+                            </Grid>
                         </Border>
 
                         <Border Style="{StaticResource Card}">

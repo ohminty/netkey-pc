@@ -36,8 +36,15 @@ type Probe struct {
 
 // New returns a probe with a random locally administered MAC.
 func New() *Probe {
-	p := &Probe{in: make(chan []byte, 64)}
-	rand.Read(p.mac[:])
+	var mac [6]byte
+	rand.Read(mac[:])
+	return NewWithMAC(mac)
+}
+
+// NewWithMAC returns a probe with a given MAC (made locally administered, unicast). The service gives its test PC the
+// same MAC every run, so the party's DHCP server gives it the same address back instead of a new lease each time.
+func NewWithMAC(mac [6]byte) *Probe {
+	p := &Probe{in: make(chan []byte, 64), mac: mac}
 	p.mac[0] = (p.mac[0] | 0x02) &^ 0x01
 	return p
 }
@@ -298,7 +305,9 @@ func (p *Probe) ping(ctx context.Context, mac [6]byte, ip netip.Addr, size int, 
 				len(r) == len(icmp)
 		})
 		if err == nil {
-			return time.Since(t0)
+			// a reply from this PC itself (when hosting) can take less than the Windows clock's resolution; 0 means
+			// "no reply", so a reply counts at least 1 µs
+			return max(time.Since(t0), time.Microsecond)
 		}
 	}
 	return 0

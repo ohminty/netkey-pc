@@ -37,12 +37,41 @@ type Switch struct {
 	// default AC:DE:48:88:99:AA), at most once a minute per MAC.
 	OnMove   func(mac [6]byte, from, to string)
 	lastMove map[[6]byte]time.Time
+
+	// Hosting: guarded ports (the members) and the TCP MSS clamp.
+	guards map[Port]*Guard
+	// ClampMSS lowers the MSS of TCP SYNs through the switch to this (0: off).
+	ClampMSS uint16
+	// OnConflict is called when a guarded port sends from a MAC another port is using (the frame is dropped), at
+	// most once a minute per MAC.
+	OnConflict func(mac [6]byte, owner, from string)
 }
+
+// conflictHold is how long a MAC stays with its port against a guarded port that also uses it.
+const conflictHold = 5 * time.Minute
 
 // New returns an empty switch.
 func New() *Switch {
 	return &Switch{macs: map[[6]byte]entry{}, stats: map[string]*Stats{}, now: time.Now,
-		lastMove: map[[6]byte]time.Time{}}
+		lastMove: map[[6]byte]time.Time{}, guards: map[Port]*Guard{}}
+}
+
+// AddGuarded plugs in a member's port with its guard.
+func (s *Switch) AddGuarded(p Port, g *Guard) {
+	s.Add(p)
+	s.mu.Lock()
+	s.guards[p] = g
+	s.mu.Unlock()
+}
+
+// GuardInfo returns the number of MACs a guarded port uses and the frames its guard dropped.
+func (s *Switch) GuardInfo(p Port) (macs int, dropped uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if g := s.guards[p]; g != nil {
+		return g.MACs(s.now()), g.Dropped
+	}
+	return 0, 0
 }
 
 // Add plugs in a port.
@@ -63,6 +92,7 @@ func (s *Switch) Remove(p Port) {
 			break
 		}
 	}
+	delete(s.guards, p)
 	for m, e := range s.macs {
 		if e.port == p {
 			delete(s.macs, m)
@@ -93,6 +123,27 @@ func (s *Switch) Input(from Port, frame []byte) {
 	s.mu.Lock()
 	if st := s.stats[from.Name()]; st != nil {
 		st.In++
+	}
+	if g := s.guards[from]; g != nil {
+		old, owned := s.macs[src]
+		if owned && old.port != from && now.Sub(old.seen) < conflictHold {
+			g.Dropped++
+			if s.OnConflict != nil && now.Sub(s.lastMove[src]) > time.Minute {
+				s.lastMove[src] = now
+				cb, a, b := s.OnConflict, old.port.Name(), from.Name()
+				defer cb(src, a, b)
+			}
+			s.mu.Unlock()
+			return
+		}
+		if !g.allow(frame, now) {
+			g.Dropped++
+			s.mu.Unlock()
+			return
+		}
+	}
+	if s.ClampMSS > 0 {
+		clampMSS(frame, s.ClampMSS)
 	}
 	if src[0]&1 == 0 { // never learn a multicast source
 		if old, ok := s.macs[src]; ok && old.port != from && now.Sub(old.seen) < 30*time.Second && s.OnMove != nil {

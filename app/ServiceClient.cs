@@ -77,6 +77,18 @@ public static class ServiceClient
     public static Task<JsonObject> ReportAsync(long id, string text) =>
         CallAsync(new JsonObject { ["op"] = "report", ["id"] = id, ["text"] = text }, 15);
 
+    public static Task<JsonObject> HostCreateAsync(string name) =>
+        CallAsync(new JsonObject { ["op"] = "host_create", ["name"] = name }, 40);
+
+    /// <summary>host_approve {pub}, host_reject {pub}, host_kick {id}, host_regenerate, host_close, host_settings {auto},
+    /// chat_delete {id}, chat_mute {id, on}.</summary>
+    public static Task<JsonObject> HostAsync(string op, JsonObject? args = null)
+    {
+        var req = args ?? new JsonObject();
+        req["op"] = op;
+        return CallAsync(req, 30);
+    }
+
     public static Task<JsonObject> SetNameAsync(string name) =>
         CallAsync(new JsonObject { ["op"] = "set_name", ["name"] = name }, 5);
 }

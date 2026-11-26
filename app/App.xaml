@@ -24,6 +24,42 @@
             <Color x:Key="SystemAccentColorDark1">#15803D</Color>
             <Color x:Key="SystemAccentColorDark2">#166534</Color>
             <Color x:Key="SystemAccentColorDark3">#14532D</Color>
+            <!-- NetKey for Windows design tokens. Spacing scale 4/8/12/16/24/32; one type ramp:
+                 Display 28 (party name) · PageTitle 20 · SectionTitle 14 semibold · Body 14 · Hint 12. -->
+            <x:Double x:Key="SpaceXs">4</x:Double>
+            <x:Double x:Key="SpaceS">8</x:Double>
+            <x:Double x:Key="SpaceM">12</x:Double>
+            <x:Double x:Key="SpaceL">16</x:Double>
+            <x:Double x:Key="SpaceXl">24</x:Double>
+            <Thickness x:Key="PagePadding">32,24,32,32</Thickness>
+            <CornerRadius x:Key="RadiusCard">8</CornerRadius>
+            <CornerRadius x:Key="RadiusInner">6</CornerRadius>
+            <CornerRadius x:Key="RadiusPill">12</CornerRadius>
+            <Style x:Key="Display" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
+            <Style x:Key="PageTitle" TargetType="TextBlock" BasedOn="{StaticResource SubtitleTextBlockStyle}" />
+            <Style x:Key="PageIntro" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="SectionTitle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}" />
+            <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <!-- a recessed area for codes and settings to copy -->
+            <Style x:Key="Well" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="Padding" Value="14,10" />
+            </Style>
+            <Style x:Key="Chip" TargetType="Border">
+                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="Padding" Value="10,3" />
+                <Setter Property="HorizontalAlignment" Value="Left" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
             <Style x:Key="Card" TargetType="Border">
                 <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />

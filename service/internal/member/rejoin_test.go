@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"netkey.no/pc/internal/hub"
 	"netkey.no/pc/internal/sw"
@@ -69,6 +70,9 @@ func TestRejoiningIgnoresTheOldApproval(t *testing.T) {
 	}
 	if m.st.Status != "joining" || m.st.HubSeq != 5 {
 		t.Fatalf("status %q seq %d: the old events must be skipped before joining", m.st.Status, m.st.HubSeq)
+	}
+	if age := time.Since(time.UnixMilli(int64(m.st.Since * 1000))); age < 0 || age > 5*time.Second {
+		t.Fatalf("Join must record when it asked (state checks from before are stale): %v", age)
 	}
 	// what the event loop would get next: nothing old
 	evs, err := h.Events(context.Background(), m.st.HubSeq)

@@ -82,6 +82,8 @@ they ask, read them out. As soon as the host lets you in, your emulators are on 
 
 Keep the PC on while you host. NetKey keeps Windows from going to sleep on its own, but closing a laptop's lid,
 choosing Sleep, or a Windows Update restart pauses the party; it picks up again by itself when the PC is back.
+While your PC is away, nobody new can ask to join. If it stays away for a week (a day for a public party), the
+hub closes the party and NetKey tells you when the PC is back; start a new one for a new invite code.
 **Close party** ends it for everyone.
 
 ### 4. Play
@@ -226,7 +228,9 @@ about from a VM you take to a party.
 - **Hub and relays.** NetKey clients register with the hub (`relay.netkey.no`) with a secret they generate once; the
   hub derives a permanent ID from it. The hub creates parties, passes join requests and approvals, and gives every
   host–member pair a UDP port pair on a relay. Both ends only send outbound UDP to their port, so no client needs an
-  open port. The hub's TLS certificate is pinned.
+  open port. The hub's TLS certificate is pinned. Every packet between members goes through the host, so the hub
+  gives each pair the relay with the lowest host + member round trip (every client measures all relays every
+  10 minutes); pick a host in the middle of the players.
 - **Tunnel.** WireGuard ([wireguard-go](https://git.zx2c4.com/wireguard-go) with the gVisor network stack, in
   process: no WireGuard driver), host `172.30.98.1`, member *n* at `172.30.98.(10+n)`, MTU 1380, keepalive 15 s.
   The invite code carries a fingerprint of the host's key, so a member refuses a different host key from the hub.

@@ -372,7 +372,7 @@ func (d *Daemon) Handle(ctx context.Context, req map[string]any) map[string]any 
 			d.set.Name = name
 			d.saveSettings()
 			d.mu.Unlock()
-			d.hub.Name = name
+			d.hub.SetName(name)
 		}
 		d.mu.Lock()
 		name = d.set.Name
@@ -405,7 +405,7 @@ func (d *Daemon) Handle(ctx context.Context, req map[string]any) map[string]any 
 		d.set.Name = name
 		d.saveSettings()
 		d.mu.Unlock()
-		d.hub.Name = name
+		d.hub.SetName(name)
 		return map[string]any{"ok": true}
 	case "test":
 		return d.test(ctx)

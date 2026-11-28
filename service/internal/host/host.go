@@ -98,6 +98,7 @@ type Host struct {
 	unpeer    map[string]time.Time // keys to remove from WireGuard a moment after the member left
 	leasesNew bool
 	tunErr    string
+	recheck   bool // the hub said 404: ask it whether the party still exists
 	hubOnline bool
 	hubErr    string
 	resolved  string
@@ -466,27 +467,54 @@ func (x *Host) idsLocked() []int {
 
 func (x *Host) events(ctx context.Context) {
 	backoff := 2 * time.Second
+	check := true // ask the hub whether the party still exists: when this starts and after every outage
+	pause := func(d time.Duration) bool {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(d):
+			return true
+		}
+	}
 	for ctx.Err() == nil {
 		x.mu.Lock()
-		after, active := x.st.HubSeq, x.st.HubParty != ""
+		after, party := x.st.HubSeq, x.st.HubParty
+		if x.recheck {
+			check, x.recheck = true, false
+		}
 		x.mu.Unlock()
-		if !active {
-			select {
-			case <-ctx.Done():
+		if party == "" {
+			if !pause(time.Second) {
 				return
-			case <-time.After(time.Second):
 			}
 			continue
 		}
-		evs, err := x.hub.Events(ctx, after)
+		var evs []hub.Event
+		var err error
+		if check {
+			// the waiting events first (they say why: rejected, kicked, closed), then the hub's state
+			if evs, err = x.hub.EventsNow(ctx, after); err == nil {
+				for _, e := range evs {
+					x.handle(ctx, e)
+				}
+				at := x.now()
+				var s hub.BoxState
+				if s, err = x.hub.State(ctx); err == nil {
+					check, backoff = false, 2*time.Second
+					x.checkState(party, at, s)
+					continue
+				}
+			}
+		} else {
+			evs, err = x.hub.Events(ctx, after)
+		}
 		x.mu.Lock()
 		if err != nil {
 			x.hubOnline, x.hubErr = false, err.Error()
 			x.mu.Unlock()
-			select {
-			case <-ctx.Done():
+			check = true
+			if !pause(backoff) {
 				return
-			case <-time.After(backoff):
 			}
 			backoff = min(backoff*2, time.Minute)
 			continue
@@ -497,6 +525,36 @@ func (x *Host) events(ctx context.Context) {
 			x.handle(ctx, e)
 		}
 	}
+}
+
+// checkState ends the party when the hub no longer has it (asked at `at`, while hosting `party`).
+func (x *Host) checkState(party string, at time.Time, s hub.BoxState) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.hubOnline, x.hubErr = true, ""
+	if !hub.KnownRole(s.Role) || x.st.HubParty != party || x.st.ClosingAt > 0 || tof(x.st.Created).After(at) {
+		return // another party by now, closing anyway, or begun after the hub was asked
+	}
+	if s.Role == "host" && s.Party == party {
+		return
+	}
+	x.logf("host: the hub has no party %s for this PC (it says %q)", party, s.Role)
+	x.teardownLocked()
+	x.st = State{HubSeq: x.st.HubSeq}
+	x.fix()
+	x.save()
+	x.note("The hub closed this party while this PC was away. Start a new party to get a new invite code.")
+}
+
+// call is hub.Call for the party's own requests: a 404 (the hub has no such party) makes the event loop check.
+func (x *Host) call(ctx context.Context, method, path string, body, out any) error {
+	err := x.hub.Call(ctx, method, path, body, out)
+	if hub.NotFound(err) {
+		x.mu.Lock()
+		x.recheck = true
+		x.mu.Unlock()
+	}
+	return err
 }
 
 func (x *Host) handle(ctx context.Context, e hub.Event) {
@@ -614,7 +672,7 @@ func (x *Host) Approve(ctx context.Context, pub string) (string, error) {
 		RelayHost string `json:"relay_host"`
 		Relay     string `json:"relay"`
 	}
-	err := x.hub.Call(ctx, "POST", "/v1/party/approve", map[string]any{"box": p.Box, "member_id": id}, &r)
+	err := x.call(ctx, "POST", "/v1/party/approve", map[string]any{"box": p.Box, "member_id": id}, &r)
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	delete(x.approving, id)
@@ -650,7 +708,7 @@ func (x *Host) Reject(ctx context.Context, pub string) (string, error) {
 	x.st.Revoked = append(x.st.Revoked, pub)
 	x.save()
 	x.mu.Unlock()
-	if err := x.hub.Call(ctx, "POST", "/v1/party/reject", map[string]any{"box": p.Box}, nil); err != nil {
+	if err := x.call(ctx, "POST", "/v1/party/reject", map[string]any{"box": p.Box}, nil); err != nil {
 		x.logf("host: hub reject: %v", err)
 	}
 	return "Turned down " + p.Name, nil
@@ -672,7 +730,7 @@ func (x *Host) Kick(ctx context.Context, id int) (string, error) {
 	box, name := m.Box, m.Name
 	x.mu.Unlock()
 	if box != "" {
-		if err := x.hub.Call(ctx, "POST", "/v1/party/kick", map[string]any{"box": box}, nil); err != nil {
+		if err := x.call(ctx, "POST", "/v1/party/kick", map[string]any{"box": box}, nil); err != nil {
 			x.logf("host: hub kick: %v", err) // the host already enforces it; this only informs the hub
 		}
 	}
@@ -687,7 +745,7 @@ func (x *Host) Regenerate(ctx context.Context) (string, error) {
 	var r struct {
 		Code string `json:"code"`
 	}
-	if err := x.hub.Call(ctx, "POST", "/v1/party/regenerate", map[string]any{}, &r); err != nil {
+	if err := x.call(ctx, "POST", "/v1/party/regenerate", map[string]any{}, &r); err != nil {
 		return "", err
 	}
 	if !hub.IsCode(r.Code) {

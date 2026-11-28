@@ -50,10 +50,24 @@ type Client struct {
 	Identity  string // base64 32-byte secret for a permanent ID, or "" for none
 	CredsPath string
 
-	host string
-	http *http.Client
-	mu   sync.Mutex
-	c    creds
+	host   string
+	http   *http.Client
+	mu     sync.Mutex
+	c      creds
+	nameMu sync.Mutex
+}
+
+// SetName changes the name the hub shows for this PC; it goes with every call, so a rename reaches the hub.
+func (c *Client) SetName(name string) {
+	c.nameMu.Lock()
+	c.Name = name
+	c.nameMu.Unlock()
+}
+
+func (c *Client) name() string {
+	c.nameMu.Lock()
+	defer c.nameMu.Unlock()
+	return c.Name
 }
 
 // New returns a client for hubURL pinned to fingerprint (hex SHA-256 of the DER certificate).
@@ -113,7 +127,7 @@ func (c *Client) token(ctx context.Context) (string, error) {
 	if tok != "" {
 		return tok, nil
 	}
-	body := map[string]any{"name": c.Name, "kind": Kind}
+	body := map[string]any{"name": c.name(), "kind": Kind}
 	if c.Identity != "" {
 		body["identity"] = c.Identity
 	}
@@ -173,6 +187,9 @@ func (c *Client) do(ctx context.Context, method, path string, body any, token st
 	req.Header.Set("X-NetKey-Proto", fmt.Sprint(Proto))
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+		if n := c.name(); n != "" {
+			req.Header.Set("X-NetKey-Name", url.PathEscape(n))
+		}
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -221,11 +238,44 @@ type Event struct {
 }
 
 // Events waits up to 25 s for events after seq.
+// BoxState is where the hub has this PC (GET /v1/state): role "host", "member" or "none", and the party.
+type BoxState struct {
+	Role   string `json:"role"`
+	Party  string `json:"party"`
+	Status string `json:"status"`
+}
+
+// State asks the hub where it has this PC. The hub keeps events for a day, so a PC that was away longer learns
+// from this that its party ended (closed while the host was away, a ban, a request that ran out, a reset hub).
+func (c *Client) State(ctx context.Context) (BoxState, error) {
+	var s BoxState
+	err := c.Call(ctx, "GET", "/v1/state", nil, &s)
+	return s, err
+}
+
+// KnownRole reports whether a state answer says something definite (anything else changes nothing).
+func KnownRole(r string) bool { return r == "host" || r == "member" || r == "none" }
+
+// NotFound reports whether the hub answered 404 (no such party or member).
+func NotFound(err error) bool {
+	var he *Error
+	return errors.As(err, &he) && he.Status == 404
+}
+
 func (c *Client) Events(ctx context.Context, after int64) ([]Event, error) {
 	var r struct {
 		Events []Event `json:"events"`
 	}
 	err := c.CallTimeout(ctx, "GET", fmt.Sprintf("/v1/events?after=%d&wait=25", after), nil, &r, 40*time.Second)
+	return r.Events, err
+}
+
+// EventsNow returns the waiting events without waiting for new ones.
+func (c *Client) EventsNow(ctx context.Context, after int64) ([]Event, error) {
+	var r struct {
+		Events []Event `json:"events"`
+	}
+	err := c.CallTimeout(ctx, "GET", fmt.Sprintf("/v1/events?after=%d&wait=0", after), nil, &r, 15*time.Second)
 	return r.Events, err
 }
 

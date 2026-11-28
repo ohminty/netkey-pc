@@ -39,6 +39,7 @@ type State struct {
 	RelayHost string  `json:"relay_host"`
 	RelayName string  `json:"relay_name"`
 	JoinedAt  float64 `json:"joined_at"`
+	Since     float64 `json:"since"`   // when this app asked to join (state checks older than that are stale)
 	Public    bool    `json:"public"`  // joined from the public party list
 	Listing   string  `json:"listing"` // its listing ID (chat room l:<listing>)
 }
@@ -201,7 +202,7 @@ func (m *Member) Join(ctx context.Context, code, name string) (string, error) {
 	}
 	m.mu.Lock()
 	m.st = State{Status: "joining", HubParty: r.Party, PartyName: CleanName(r.PartyName), HostPub: r.HostPub,
-		Priv: priv, Pub: pub, Name: name, HubSeq: seq}
+		Priv: priv, Pub: pub, Name: name, HubSeq: seq, Since: float64(time.Now().UnixMilli()) / 1000}
 	m.save()
 	m.notes = nil
 	m.note("Asked %s to let you in. The host sees the key check %s", m.st.PartyName, hub.VerifyWords(pub))
@@ -250,7 +251,7 @@ func (m *Member) JoinListing(ctx context.Context, listing, name string) (string,
 	}
 	m.mu.Lock()
 	m.st = State{Status: "joining", HubParty: r.Party, PartyName: CleanName(r.PartyName), HostPub: r.HostPub,
-		Priv: priv, Pub: pub, Name: CleanName(name), Public: true, Listing: r.Listing, HubSeq: seq}
+		Priv: priv, Pub: pub, Name: CleanName(name), Public: true, Listing: r.Listing, HubSeq: seq, Since: float64(time.Now().UnixMilli()) / 1000}
 	if m.st.Listing == "" {
 		m.st.Listing = listing
 	}
@@ -295,6 +296,10 @@ func (m *Member) Leave(ctx context.Context) error {
 func (m *Member) drop(msg string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.dropLocked(msg)
+}
+
+func (m *Member) dropLocked(msg string) {
 	if m.tun != nil {
 		m.tun.Close()
 		m.tun = nil
@@ -424,27 +429,52 @@ func (m *Member) hello(ctx context.Context, tun *tunnel.Tunnel, st State) {
 
 func (m *Member) events(ctx context.Context) {
 	backoff := 2 * time.Second
+	check := true // ask the hub whether this app is still in the party: when this starts and after every outage
+	pause := func(d time.Duration) bool {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(d):
+			return true
+		}
+	}
 	for ctx.Err() == nil {
 		m.mu.Lock()
-		after, inParty := m.st.HubSeq, m.st.Status != ""
+		after, party := m.st.HubSeq, m.st.HubParty
+		inParty := m.st.Status != ""
 		m.mu.Unlock()
 		if !inParty {
-			select {
-			case <-ctx.Done():
+			if !pause(time.Second) {
 				return
-			case <-time.After(time.Second):
 			}
 			continue
 		}
-		evs, err := m.hub.Events(ctx, after)
+		var evs []hub.Event
+		var err error
+		if check {
+			// the waiting events first (they say why: rejected, kicked, closed), then the hub's state
+			if evs, err = m.hub.EventsNow(ctx, after); err == nil {
+				for _, e := range evs {
+					m.handle(e)
+				}
+				at := time.Now()
+				var s hub.BoxState
+				if s, err = m.hub.State(ctx); err == nil {
+					check, backoff = false, 2*time.Second
+					m.checkState(party, at, s)
+					continue
+				}
+			}
+		} else {
+			evs, err = m.hub.Events(ctx, after)
+		}
 		m.mu.Lock()
 		if err != nil {
 			m.hubOnline, m.hubErr = false, err.Error()
 			m.mu.Unlock()
-			select {
-			case <-ctx.Done():
+			check = true
+			if !pause(backoff) {
 				return
-			case <-time.After(backoff):
 			}
 			backoff = min(backoff*2, time.Minute)
 			continue
@@ -454,6 +484,27 @@ func (m *Member) events(ctx context.Context) {
 		for _, e := range evs {
 			m.handle(e)
 		}
+	}
+}
+
+// checkState leaves a party the hub no longer has this app in (asked at `at`, while in `party`).
+func (m *Member) checkState(party string, at time.Time, s hub.BoxState) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.hubOnline, m.hubErr = true, ""
+	st := m.st
+	if !hub.KnownRole(s.Role) || st.Status == "" || st.HubParty != party ||
+		time.UnixMilli(int64(st.Since*1000)).After(at) {
+		return // another party by now, or asked to join after the hub was asked
+	}
+	if s.Role == "member" && s.Party == party {
+		return
+	}
+	m.logf("member: the hub has no party %s for this PC (it says %q)", party, s.Role)
+	if st.Status == "approved" {
+		m.dropLocked("The party ended while this PC was away, or the host removed you; join again")
+	} else {
+		m.dropLocked("The join request ran out while this PC was away; ask to join again")
 	}
 }
 

@@ -31,7 +31,7 @@ import (
 )
 
 // Version of the service (shown in the app).
-var Version = "0.1.1"
+var Version = "0.1.2"
 
 // Settings are the user's choices (settings.json).
 type Settings struct {

@@ -9,7 +9,7 @@
 #ifndef Stage
   #define Stage "..\stage"
 #endif
-#define AppVersion "0.1.1"
+#define AppVersion "0.1.2"
 
 [Setup]
 AppId={{6B7E2E0C-4F4B-4E8A-9C1D-0E5B2A7C9F31}

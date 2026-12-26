@@ -82,8 +82,9 @@ they ask, read them out. As soon as the host lets you in, your emulators are on 
 
 Keep the PC on while you host. NetKey keeps Windows from going to sleep on its own, but closing a laptop's lid,
 choosing Sleep, or a Windows Update restart pauses the party; it picks up again by itself when the PC is back.
-While your PC is away, nobody new can ask to join. If it stays away for a week (a day for a public party), the
-hub closes the party and NetKey tells you when the PC is back; start a new one for a new invite code.
+While your PC is away, nobody new can ask to join. If it stays away for a day (three days while guests are still in a
+private party), the hub closes the party and NetKey tells you when the PC is back; start a new one for a new invite
+code. A party nobody has joined for a week is closed too.
 **Close party** ends it for everyone.
 
 ### 4. Play

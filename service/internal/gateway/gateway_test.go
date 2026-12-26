@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"net/netip"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -197,4 +198,64 @@ func TestPoolExhaustion(t *testing.T) {
 	if ip := getLease(t, c, 2); ip != poolIP(poolFirst) {
 		t.Fatalf("got %v", ip)
 	}
+}
+
+// Address tracking and offers in progress stay within their limits.
+func TestTrackingLimits(t *testing.T) {
+	g, _ := setup()
+	g.Out = func([]byte) {}
+	mac := [6]byte{2, 1, 1, 1, 1, 1}
+	for i := 0; i < 100000; i++ {
+		ip := netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)})
+		if i%2 == 0 {
+			ip = netip.AddrFrom4([4]byte{10, 99, 0, byte(i)})
+		}
+		g.Send(eth(MAC, mac, 0x0806, arpPacket(2, mac, ip, MAC, IP)))
+		g.dhcp(dhcpPacket(decline, uint32(i), mac, ip))
+	}
+	pool := poolLast - poolFirst + 1
+	if len(g.seen) > pool || len(g.declined) > pool {
+		t.Fatalf("%d seen, %d declined; the pool has %d", len(g.seen), len(g.declined), pool)
+	}
+
+	g, _ = setup()
+	g.Out = func([]byte) {}
+	g.ProbeWait = 300 * time.Millisecond
+	before := runtime.NumGoroutine()
+	for i := 0; i < 5000; i++ {
+		g.dhcp(dhcpPacket(discover, uint32(i), [6]byte{2, 2, 0, 0, byte(i >> 8), byte(i)}, netip.Addr{}))
+	}
+	if n := runtime.NumGoroutine() - before; n > maxOffers {
+		t.Fatalf("%d offers at once, want at most %d", n, maxOffers)
+	}
+	timeout := time.After(10 * time.Second)
+	for i := 0; i < maxOffers; i++ { // taking every slot means that every offer is done
+		select {
+		case g.offers <- struct{}{}:
+		case <-timeout:
+			t.Fatal("offer slots were not given back")
+		}
+	}
+	for i := 0; i < maxOffers; i++ {
+		<-g.offers
+	}
+	// afterwards a normal PC gets its address
+	g.ProbeWait = 10 * time.Millisecond
+	c := newClient(g, 9)
+	g.Out = func(f []byte) { c.Send(f) }
+	getLease(t, c, 77)
+}
+
+func dhcpPacket(typ byte, xid uint32, mac [6]byte, req netip.Addr) []byte {
+	d := make([]byte, 240)
+	d[0], d[1], d[2] = 1, 1, 6
+	binary.BigEndian.PutUint32(d[4:], xid)
+	copy(d[28:], mac[:])
+	binary.BigEndian.PutUint32(d[236:], 0x63825363)
+	d = append(d, 53, 1, typ)
+	if req.IsValid() {
+		a := req.As4()
+		d = append(d, 50, 4, a[0], a[1], a[2], a[3])
+	}
+	return append(d, 255)
 }

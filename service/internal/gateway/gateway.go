@@ -29,6 +29,7 @@ const (
 	LeaseTime = 10 * time.Minute
 	offerHold = 30 * time.Second // an offered address is kept for the client this long
 	takenFor  = 10 * time.Minute // a declined address, or one seen in use by another MAC
+	maxOffers = 64               // DHCP offers being worked out at once (each waits for an ARP probe)
 )
 
 // Lease is a saved DHCP lease (kept with the party, so a restart doesn't hand out addresses still in use).
@@ -58,6 +59,7 @@ type Gateway struct {
 	leases   map[[6]byte]*lease
 	declined map[netip.Addr]time.Time
 	seen     map[netip.Addr]seen
+	offers   chan struct{} // one slot per offer in progress
 	tokens   float64
 	tokAt    time.Time
 	now      func() time.Time
@@ -66,7 +68,7 @@ type Gateway struct {
 // New returns a gateway with saved leases.
 func New(saved []Lease) *Gateway {
 	g := &Gateway{leases: map[[6]byte]*lease{}, declined: map[netip.Addr]time.Time{}, seen: map[netip.Addr]seen{},
-		now: time.Now, ProbeWait: 500 * time.Millisecond}
+		offers: make(chan struct{}, maxOffers), now: time.Now, ProbeWait: 500 * time.Millisecond}
 	for _, l := range saved {
 		var m [6]byte
 		ip, err := netip.ParseAddr(l.IP)
@@ -140,8 +142,9 @@ func (g *Gateway) Send(f []byte) error {
 	return nil
 }
 
+// note remembers who uses a pool address; only those matter for DHCP.
 func (g *Gateway) note(ip netip.Addr, mac [6]byte) {
-	if ip.IsValid() && !ip.IsUnspecified() && ip != IP {
+	if inPool(ip) {
 		g.seen[ip] = seen{mac, g.now()}
 	}
 }
@@ -309,7 +312,14 @@ func (g *Gateway) dhcp(d []byte) {
 	}
 	switch m.typ {
 	case discover:
-		go g.offer(m)
+		select {
+		case g.offers <- struct{}{}:
+			go func() {
+				defer func() { <-g.offers }()
+				g.offer(m)
+			}()
+		default: // busy: the PC asks again in a few seconds
+		}
 	case request:
 		g.request(m)
 	case release:
@@ -321,7 +331,7 @@ func (g *Gateway) dhcp(d []byte) {
 		g.changed()
 	case decline:
 		g.mu.Lock()
-		if m.reqIP.IsValid() {
+		if inPool(m.reqIP) {
 			g.declined[m.reqIP] = g.now()
 		}
 		delete(g.leases, m.mac)

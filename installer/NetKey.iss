@@ -37,7 +37,7 @@ WizardStyle=modern
 ; NetKey artwork instead of Inno Setup's default pictures (100 %, 150 %, 200 % display scaling)
 WizardImageFile=art\wiz-large-100.bmp,art\wiz-large-150.bmp,art\wiz-large-200.bmp
 WizardSmallImageFile=art\wiz-small-100.bmp,art\wiz-small-150.bmp,art\wiz-small-200.bmp
-CloseApplications=yes
+CloseApplications=force
 RestartApplications=no
 
 [Files]
@@ -75,14 +75,30 @@ Type: files; Name: "{commonappdata}\NetKey\netkeyd.log"
 Type: files; Name: "{commonappdata}\NetKey\*.tmp"
 
 [Code]
-// Stop the running service before its files are replaced (upgrades).
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+// Close the app and stop the service, so their files can be replaced or removed.
+// The app's window may stay in the notification area when it is asked to close, so the app is ended directly.
+// It only shows what the service does; settings and the party are kept by the service.
+procedure StopNetKey;
 var
   Code: Integer;
 begin
-  Exec(ExpandConstant('{sys}\sc.exe'), 'stop NetKey', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  Sleep(1500);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM NetKey.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  // "net stop" returns when the service has stopped
+  Exec(ExpandConstant('{sys}\net.exe'), 'stop NetKey', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Sleep(500);
+end;
+
+// Runs before Setup looks for files in use.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopNetKey;
   Result := '';
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    StopNetKey;
 end;
 
 // Create the NetKey adapter and the service; show the log if that fails.

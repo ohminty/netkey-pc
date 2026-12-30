@@ -151,7 +151,21 @@ func (c *Client) Call(ctx context.Context, method, path string, body, out any) e
 }
 
 // CallTimeout is Call with its own timeout (the event long-poll waits up to 25 s at the hub).
+// The hub forgets a box it hasn't heard from for a day: then register again and send the request once more (the hub
+// turned it down before acting on it).
 func (c *Client) CallTimeout(ctx context.Context, method, path string, body, out any, timeout time.Duration) error {
+	c.mu.Lock()
+	known := c.c.Token != ""
+	c.mu.Unlock()
+	err := c.request(ctx, method, path, body, out, timeout)
+	var he *Error
+	if known && errors.As(err, &he) && he.Status == 401 {
+		err = c.request(ctx, method, path, body, out, timeout)
+	}
+	return err
+}
+
+func (c *Client) request(ctx context.Context, method, path string, body, out any, timeout time.Duration) error {
 	tok, err := c.token(ctx)
 	if err != nil {
 		return err
@@ -160,8 +174,10 @@ func (c *Client) CallTimeout(ctx context.Context, method, path string, body, out
 	var he *Error
 	if errors.As(err, &he) && he.Status == 401 {
 		c.mu.Lock()
-		c.c = creds{} // the hub forgot us (or a new hub): register again next time
-		c.saveCreds()
+		if c.c.Token == tok { // the hub forgot us (or a new hub): the next request registers again
+			c.c = creds{}
+			c.saveCreds()
+		}
 		c.mu.Unlock()
 	}
 	return err
